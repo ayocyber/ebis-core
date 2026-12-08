@@ -71,6 +71,55 @@ For requirements without a hard rule (e.g. "describe your safeguarding approach"
 similar services"), read the vault (case studies, policies, CVs) and suggest:
 *"Met · 85% sure · Case study: Leeds SEND service 2024, page 2"*. A person still decides.
 
+#### How it works for the user: one click
+
+Today the user opens each requirement, picks a status, types a reason and chooses a proof document. With
+81 requirements that is an hour of clicking. With AI:
+
+1. Upload the tender pack. AI finds the real requirements (about 10–15, not 113).
+2. Click **Check eligibility**. For every requirement, AI reads what it knows about the vault and:
+   - sets the status itself (Met, Partially met, Not met)
+   - writes the reason itself
+   - attaches the proof itself, with the page and the sentence
+3. The dashboard fills in by itself: score, blockers, gaps and scored points.
+4. The user reviews each answer and clicks **Agree**, or **Change** with a reason.
+
+Example, when the vault proves it:
+
+> **Met · AI · 88% sure**
+> Reason: "Case study 'Kent GP Federation 2025' says the platform integrates with EMIS Web through IM1
+> across 40 practices."
+> Proof: Case study – Kent GP Federation, page 2 · **[Agree] [Change]**
+
+Example, when nothing proves it:
+
+> **Not met · AI · 95% sure**
+> Reason: "Nothing in your vault mentions EMIS Web or GP system integration."
+> Fix: "Upload a case study or integration certificate showing EMIS compatibility."
+
+A person still signs off, because:
+
+- AI only knows what's in the vault. Proof that isn't uploaded gives "Not met".
+- A wrong "Met" can lose the bid or get the company disqualified.
+- Some answers are promises (e.g. "we will pay the Real Living Wage"). AI drafts them; the company commits.
+
+Requirements with a hard rule (turnover, insurance, certificates, years trading) are already checked
+automatically today. AI extends automatic checking to everything else.
+
+#### Keeping the cost down
+
+The one-click check must not read every vault document again for every requirement. Instead:
+
+- Each vault document is read **once** when uploaded (job 3), and a short summary of its facts is saved.
+- The eligibility check sends AI the **requirements plus those saved summaries**, not the full documents.
+  It opens a full document only when a requirement needs the exact page.
+- The parts that repeat between checks (instructions, company profile, vault summaries) are
+  **cached**, which makes them much cheaper to send again.
+- "Check again" only re-judges requirements whose wording or proof changed. The rest keep their answer.
+
+So the one-click check stays around **$0.10–0.20 per tender** on Opus 5.5, the same as the estimates below.
+Testing costs don't go up.
+
 ### 5. Check the proof behind "Met"
 
 When someone marks a requirement Met and picks a vault document as proof, check that the document actually
