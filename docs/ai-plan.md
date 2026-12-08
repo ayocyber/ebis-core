@@ -104,6 +104,30 @@ simpler jobs once measured.
 | Read one vault document | ~$0.05 |
 | Judge requirements in one eligibility check | ~$0.10 |
 
+### Testing: one person running 100 tests
+
+One "full test" = pick a tender, upload its tender pack, let AI read it, upload 2 vault documents, and run
+the eligibility check with AI judging.
+
+| One full test | Opus 5.5 | Sonnet 5.5 | Haiku 5.5 |
+|---|---|---|---|
+| Read the tender pack (~50 pages) + wrong-document check | ~$0.30 | ~$0.15 | ~$0.02 |
+| Read 2 vault documents | ~$0.10 | ~$0.05 | ~$0.01 |
+| Eligibility check with AI judging | ~$0.10 | ~$0.05 | ~$0.01 |
+| **Total per test** | **~$0.50** | **~$0.25** | **~$0.04** |
+| **100 tests** | **~$50** | **~$25** | **~$4** |
+
+Cheaper in practice:
+
+- Re-running a check on the **same** tender or document costs nothing extra: each document is read once and saved.
+- Testing with only the short published notice (no tender pack) costs about **$0.02** per tender on Opus 5.5.
+- Most testing re-uses the same vault documents, so their cost is paid once, not 100 times.
+
+Realistic budget for a tester: **$20–30 on Opus 5.5** for 100 tests. Set a monthly spending limit in the
+Anthropic console (e.g. $50) so a mistake can't run up a bill.
+
+### Live use
+
 Example month with 50 active companies: about **$150** on Opus 5.5, **$75** on Sonnet 5.5, **$6** on Haiku 5.5.
 Batch mode halves the price for jobs that can wait. **$10 of credit** is enough for testing (~30 tender packs
 and ~100 vault documents).
