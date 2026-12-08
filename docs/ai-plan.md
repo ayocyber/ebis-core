@@ -125,10 +125,41 @@ Testing costs don't go up.
 When someone marks a requirement Met and picks a vault document as proof, check that the document actually
 supports it. Example: *"You chose 'Health and safety policy' as proof for ISO 9001. That document isn't an ISO certificate."*
 
+### 6. Draft the bid answers
+
+The **Bid** step already has a placeholder button, "AI drafting: coming soon". With AI, clicking
+**Draft with AI** on a section would:
+
+1. Read what the council is asking in that section: the requirements it answers, the scoring guidance
+   (e.g. "4 = comprehensive detail on all elements") and the word limit.
+2. Read the company's evidence: case studies, policies, certificates, CVs, Company profile, past bids.
+3. Write a first draft that answers every point, in the order the evaluator marks it, within the word limit.
+4. Cite the evidence for each claim, so the **Checks** panel can verify it.
+5. Flag what's missing, e.g. *"No evidence for importing pharmacy results. Add a case study, or this
+   answer will score low."*
+
+The user then edits and improves it. A strong first draft in minutes instead of a blank page.
+
+Rules:
+
+- **Never invent.** AI may only claim what the evidence shows. If something isn't proven, it says so
+  instead of making it up. False claims in a bid can get the company excluded (many ITTs say so).
+- **Declare AI use where the tender asks.** Many councils now require it (e.g. the Stockport ITT,
+  requirement "bidders are required to declare their use of AI"). The app should spot that requirement
+  and remind the user.
+- A person signs the bid off in step 7, as now.
+
+Cost (estimate): writing produces more text than checking, so it's the most expensive job, but still small:
+about **$0.50–2 for a whole bid** on Opus 5.5, depending on how many sections and words.
+
+#### The full journey with AI
+
+Upload the pack → AI finds the real requirements → AI checks eligibility with proof → the Owner decides
+Go / No-Go → AI drafts each bid section → people edit → AI checks every claim against the evidence → sign-off.
+
 ### Later ideas
 
 - Suggest search words and rank tenders on **Find tenders** from the Company profile.
-- Help draft bid answers in the **Bid** step from the vault and past bids.
 - Read clarifications and addenda, and say what changed.
 
 ## Safeguards (keep these)
@@ -152,6 +183,7 @@ simpler jobs once measured.
 | Read a ~50-page tender pack | ~$0.30 |
 | Read one vault document | ~$0.05 |
 | Judge requirements in one eligibility check | ~$0.10 |
+| Draft a whole bid (all sections) | ~$0.50–2 |
 
 ### Testing: one person running 100 tests
 
@@ -191,4 +223,4 @@ papers. Vault documents (accounts, insurance) are the company's own, so tell cus
 1. Create an account at console.anthropic.com and add credit.
 2. Put the key in `.env` as `ANTHROPIC_API_KEY=...` yourself. Never paste it in chat or commit it.
 3. Build order: job 1 (tender reading) + job 2 (wrong-document check) → job 3 (vault reading) →
-   test set and measurement → jobs 4 and 5.
+   test set and measurement → jobs 4 and 5 → job 6 (bid drafting).
