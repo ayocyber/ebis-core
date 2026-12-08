@@ -1,0 +1,121 @@
+# AI plan: what Claude will do in ProcurPilot
+
+Status: **planned, not built.** Waiting for an Anthropic account and API key.
+Written 8 December 2026.
+
+## Why
+
+Today the app reads documents with keyword rules ("must", "shall", "score"). That fails on wording it
+hasn't seen, and it trusts whatever people type. Examples from testing:
+
+- One 24-page ITT became **113 suggested requirements**. About 10 were real. The rest were process
+  rules, tie-break rules and scoring maths.
+- Lines describing the **council's own legal duty** ("local authorities must…") were marked Mandatory.
+- "Quality: worth 70% of the marks" became a requirement instead of scoring information.
+- The ITT for one tender (Stockport SEND) was uploaded to a different tender (Medway NHS), and nothing noticed.
+- In the vault, a Certificate of Incorporation had an expiry date, and the accounts had the issuer "hello".
+  Both were typed by hand.
+
+AI reads the **meaning** of a sentence, not just its words.
+
+## One AI for everything
+
+One Anthropic account, one API key, one bill. The same model (Claude) does every job below. You pay only
+for what it reads and writes.
+
+## Jobs
+
+### 1. Read tender documents (highest priority)
+
+For every sentence in the tender pack, decide:
+
+| Question | Possible answers |
+|---|---|
+| Who has to do it? | The bidder · the council · nobody (background) |
+| What is it? | Requirement to prove · submission rule · scoring information · background |
+| How is it judged? | Mandatory (pass/fail) · Scored (with weight) |
+| Is there a hard rule? | Turnover £X · insurance £X · certificate (e.g. ISO 9001) · years trading · N case studies · none |
+| How sure? | Confidence %, and a one-line reason |
+
+Output:
+
+- **Requirements** (only things the bidder must have, do or prove), with short clean titles, the exact quote,
+  and where they are (document, page, clause).
+- **"How bids are scored"** box: e.g. Quality 60% · Price 30% · Social value 10%. Not requirements.
+- **Submission rules** (e.g. "Word/Excel only, via The Chest, no QR codes") as a separate checklist.
+- Duplicates merged, and the example numbers in scoring formulas ignored.
+
+### 2. Wrong-document check
+
+When a file is uploaded to a tender, check that the buyer name, reference and title match.
+Example warning: *"This document is for Stockport Council, ref 021635, but this tender is Medway Council,
+113657-2026. Wrong tender?"*
+
+### 3. Read Evidence vault documents
+
+When a file is uploaded (PDF, Word, scan or phone photo):
+
+1. **Decide the type**: certificate of incorporation, accounts, insurance, ISO certificate, policy, case study, CV…
+2. **Fill in the details from the document**, so nobody types them:
+   - Certificate of incorporation: company name, company number, date. **No expiry.**
+   - Accounts: year end, turnover, profit, accountant.
+   - Insurance: insurer, type, cover amount, expiry date.
+   - Certificates (ISO, Cyber Essentials…): standard, certifying body, certificate number, expiry date.
+3. **Check it belongs to the company**: the company name and number match the Company profile. If not:
+   *"This certificate is for another company."*
+4. **Flag anything odd**: expired, unreadable, missing pages, dates that don't make sense.
+
+### 4. Judge "Judgement" requirements (later)
+
+For requirements without a hard rule (e.g. "describe your safeguarding approach", "experience delivering
+similar services"), read the vault (case studies, policies, CVs) and suggest:
+*"Met · 85% sure · Case study: Leeds SEND service 2024, page 2"*. A person still decides.
+
+### 5. Check the proof behind "Met"
+
+When someone marks a requirement Met and picks a vault document as proof, check that the document actually
+supports it. Example: *"You chose 'Health and safety policy' as proof for ISO 9001. That document isn't an ISO certificate."*
+
+### Later ideas
+
+- Suggest search words and rank tenders on **Find tenders** from the Company profile.
+- Help draft bid answers in the **Bid** step from the vault and past bids.
+- Read clarifications and addenda, and say what changed.
+
+## Safeguards (keep these)
+
+- Everything AI produces is marked **"Read by AI · 92% sure"**. Low confidence is flagged for a closer look.
+- **Nothing counts until a person confirms it.**
+- Changes need a reason and are marked "Changed by X". Weakening changes need an Owner. (Built.)
+- If AI is off or the key is missing, the app **falls back to the keyword rules**.
+- Each document is read **once** and the result is saved, so re-running checks doesn't pay again.
+- **Measure it**: a test set of 20–30 real tender packs with the right answers marked. Score the app
+  against it after every change, e.g. "found 47 of 50 real requirements, 3 wrong".
+- Corrections people make are stored (how it was read vs what it was changed to), and become new test cases.
+
+## Cost (estimates, check current prices at anthropic.com/pricing)
+
+Model: **Claude Opus 5.5** (`claude-opus-5-5`). Cheaper models (Sonnet 5.5, Haiku 5.5) can take
+simpler jobs once measured.
+
+| Job | Rough cost each (Opus 5.5) |
+|---|---|
+| Read a ~50-page tender pack | ~$0.30 |
+| Read one vault document | ~$0.05 |
+| Judge requirements in one eligibility check | ~$0.10 |
+
+Example month with 50 active companies: about **$150** on Opus 5.5, **$75** on Sonnet 5.5, **$6** on Haiku 5.5.
+Batch mode halves the price for jobs that can wait. **$10 of credit** is enough for testing (~30 tender packs
+and ~100 vault documents).
+
+## Data
+
+Tender documents and vault documents are sent to Anthropic to be read. Tender packs are public procurement
+papers. Vault documents (accounts, insurance) are the company's own, so tell customers in the privacy notice.
+
+## Setup when ready
+
+1. Create an account at console.anthropic.com and add credit.
+2. Put the key in `.env` as `ANTHROPIC_API_KEY=...` yourself. Never paste it in chat or commit it.
+3. Build order: job 1 (tender reading) + job 2 (wrong-document check) → job 3 (vault reading) →
+   test set and measurement → jobs 4 and 5.

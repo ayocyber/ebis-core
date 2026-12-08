@@ -4,11 +4,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { categoryMeta, topicLabels } from '@/lib/ebis';
-import { checkTypes, insuranceKinds } from '@/lib/requirements';
+import { checkTypes, insuranceKinds, weakens } from '@/lib/requirements';
+import { isOwner } from '@/lib/roles';
 import { vaultCategoryMeta, vaultCategoryOrder } from '@/lib/vault';
+import { type SharedData } from '@/types';
 import type { Requirement, RequirementCategory, RequirementTopic, Tender } from '@/types/ebis';
-import { useForm } from '@inertiajs/react';
-import { Loader2 } from 'lucide-react';
+import { useForm, usePage } from '@inertiajs/react';
+import { Loader2, Lock, ShieldAlert } from 'lucide-react';
 
 type CheckType = (typeof checkTypes)[number]['value'];
 
@@ -23,6 +25,7 @@ type Form = {
     section: string;
     quote: string;
     check: { type: CheckType; amount: string; years: string; kind: string; name: string; category: string; count: string };
+    reason: string;
 };
 
 const NONE = '__none';
@@ -49,6 +52,7 @@ function initial(r?: Requirement): Form {
             category: str(c.category) || 'experience',
             count: str(c.count) || '1',
         },
+        reason: '',
     };
 }
 
@@ -79,6 +83,11 @@ function RequirementForm({ tender, editing, onClose }: { tender: Tender; editing
     const err = (k: string) => (errors as Record<string, string | undefined>)[k];
     const setCheck = (patch: Partial<Form['check']>) => setData('check', { ...data.check, ...patch });
     const hint = checkTypes.find((c) => c.value === data.check.type)?.hint;
+    const { role } = usePage<SharedData>().props;
+    const locked = editing?.sourceLocked ?? false;
+    // A change that makes it easier to pass waits for an owner (unless an owner makes it).
+    const needsApproval = editing !== undefined && !isOwner(role) && weakens(editing, data.category, data.check);
+    const reasonMissing = editing !== undefined && data.reason.trim().length < 10;
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -284,7 +293,12 @@ function RequirementForm({ tender, editing, onClose }: { tender: Tender; editing
             </fieldset>
 
             {/* Where it is (EVD-01) */}
-            <fieldset className="space-y-3">
+            <fieldset className="space-y-3" disabled={locked}>
+                {locked && (
+                    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                        <Lock className="size-3.5" /> Read from the tender. Its exact words and where they are can’t be changed.
+                    </p>
+                )}
                 <legend className="text-sm font-medium">Where it is in the tender</legend>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_90px_110px]">
                     <Select value={data.document_id || NONE} onValueChange={(v) => setData('document_id', v === NONE ? '' : v)}>
@@ -326,13 +340,40 @@ function RequirementForm({ tender, editing, onClose }: { tender: Tender; editing
                 />
             </fieldset>
 
+            {editing && (
+                <div className="space-y-1.5">
+                    <Label htmlFor="rq-reason">Why are you changing it?</Label>
+                    <textarea
+                        id="rq-reason"
+                        value={data.reason}
+                        onChange={(e) => setData('reason', e.target.value)}
+                        rows={2}
+                        required
+                        placeholder="e.g. This is the council’s own duty under the Code of Practice, not something we have to do."
+                        className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+                    />
+                    <p className="text-muted-foreground text-xs">Shown next to the requirement wherever it appears, and kept in the audit log.</p>
+                    {fieldError('reason')}
+                </div>
+            )}
+
+            {needsApproval && (
+                <p
+                    className="border-status-partial/30 bg-status-partial/[0.06] flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"
+                    role="status"
+                >
+                    <ShieldAlert className="text-status-partial mt-0.5 size-4 shrink-0" />
+                    This makes the requirement easier to pass, so an owner has to approve it. Until then it stays as it is.
+                </p>
+            )}
+
             <DialogFooter>
                 <Button type="button" variant="ghost" onClick={onClose} disabled={form.processing}>
                     Cancel
                 </Button>
-                <Button type="submit" disabled={form.processing || !data.title.trim() || !data.text.trim()}>
+                <Button type="submit" disabled={form.processing || !data.title.trim() || !data.text.trim() || reasonMissing}>
                     {form.processing && <Loader2 className="size-4 animate-spin" />}
-                    {editing ? 'Save' : 'Add requirement'}
+                    {editing ? (needsApproval ? 'Ask an owner to approve' : 'Save') : 'Add requirement'}
                 </Button>
             </DialogFooter>
         </form>

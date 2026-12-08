@@ -1,8 +1,22 @@
 import { statusMeta, statusOrder } from '@/lib/ebis';
+import { requirementKind } from '@/lib/requirement-kind';
 import { overallVerdict, qualificationMeta } from '@/lib/rules';
 import { cn } from '@/lib/utils';
 import type { AssessmentStatus, EligibilityRow } from '@/types/ebis';
-import { AlertTriangle, BadgeCheck, CircleAlert, CircleHelp, ShieldCheck, ShieldX, Target } from 'lucide-react';
+import { Link } from '@inertiajs/react';
+import {
+    AlertTriangle,
+    BadgeCheck,
+    CircleAlert,
+    CircleHelp,
+    FileText,
+    FileWarning,
+    Info,
+    Lightbulb,
+    ShieldCheck,
+    ShieldX,
+    Target,
+} from 'lucide-react';
 import { useMemo } from 'react';
 
 export interface EligibilityStats {
@@ -68,8 +82,80 @@ export function EligibilitySummary({ rows, active, onShortcut }: Props) {
         'not-met': 'border-status-not-met/30 bg-status-not-met/[0.06] text-status-not-met',
     }[vMeta.tone];
 
+    // "Unknown" means no proof either way. Zero blockers then says nothing about the bid,
+    // so don't present it as good news.
+    const unchecked = stats.byStatus.unknown;
+    const nothingProven = stats.total > 0 && unchecked === stats.total;
+    // What the unchecked ones need depends on how each is proved.
+    const open = rows.filter((r) => r.assessment.status === 'unknown');
+    const needDocs = open.filter((r) => requirementKind(r.requirement, r.assessment.method) === 'document').length;
+    const needJudgement = open.filter((r) => requirementKind(r.requirement, r.assessment.method) === 'judgement').length;
+    const s = (n: number) => (n === 1 ? '' : 's');
+
     return (
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,1fr))]">
+            {needDocs + needJudgement > 0 && (
+                <div
+                    role={nothingProven ? 'alert' : 'status'}
+                    className={cn(
+                        'flex gap-3 rounded-xl border px-4 py-3 lg:col-span-4',
+                        nothingProven ? 'border-status-not-met/30 bg-status-not-met/[0.06]' : 'border-status-partial/30 bg-status-partial/[0.06]',
+                    )}
+                >
+                    <FileWarning className={cn('mt-0.5 size-5 shrink-0', nothingProven ? 'text-status-not-met' : 'text-status-partial')} />
+                    <div className="space-y-2 text-sm">
+                        <p className="font-semibold">{nothingProven ? 'We can’t judge this tender yet' : 'Some requirements still need proof'}</p>
+                        {nothingProven && (
+                            <p className="text-muted-foreground">Nothing could be confirmed yet. The zeros below don’t mean you qualify.</p>
+                        )}
+                        <ul className="space-y-1.5">
+                            {needDocs > 0 && (
+                                <li className="flex gap-2">
+                                    <FileText className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-300" />
+                                    <span>
+                                        <span className="font-medium">
+                                            {needDocs} need{needDocs === 1 ? 's' : ''} a document.
+                                        </span>{' '}
+                                        <span className="text-muted-foreground">
+                                            Upload it to the{' '}
+                                            <Link href={route('vault.index')} className="text-primary font-medium hover:underline">
+                                                Evidence vault
+                                            </Link>{' '}
+                                            or fill in your{' '}
+                                            <Link href={route('company.profile')} className="text-primary font-medium hover:underline">
+                                                Company profile
+                                            </Link>
+                                            , then check again.
+                                        </span>
+                                    </span>
+                                </li>
+                            )}
+                            {needJudgement > 0 && (
+                                <li className="flex gap-2">
+                                    <Lightbulb className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-300" />
+                                    <span>
+                                        <span className="font-medium">
+                                            {needJudgement} need{needJudgement === 1 ? 's' : ''} your judgement.
+                                        </span>{' '}
+                                        <span className="text-muted-foreground">
+                                            No document proves {needJudgement === 1 ? 'it' : 'them'} automatically. Open each one, choose the status
+                                            and attach the case study, contract, reference or policy that backs it up. Uploading certificates won’t
+                                            change {needJudgement === 1 ? 'it' : 'them'}.
+                                        </span>
+                                    </span>
+                                </li>
+                            )}
+                        </ul>
+                        {open.length > needDocs + needJudgement && (
+                            <p className="text-muted-foreground flex items-center gap-2 text-xs">
+                                <Info className="size-3.5 shrink-0" /> {open.length - needDocs - needJudgement} background line
+                                {s(open.length - needDocs - needJudgement)} only, nothing to prove.
+                            </p>
+                        )}
+                    </div>
+                </div>
+            )}
+
             {/* Overall verdict (ELG-04) */}
             <div
                 className={cn('flex flex-col gap-2 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:gap-4 lg:col-span-4', vTone)}
@@ -124,7 +210,13 @@ export function EligibilitySummary({ rows, active, onShortcut }: Props) {
                     tone="danger"
                     label="Blockers"
                     value={stats.blockers}
-                    hint={stats.blockers ? 'Can’t be fixed before the deadline' : 'Everything can be fixed in time'}
+                    hint={
+                        stats.blockers
+                            ? 'Can’t be fixed before the deadline'
+                            : unchecked
+                              ? `None found yet · ${unchecked} not checked`
+                              : 'Everything can be fixed in time'
+                    }
                     active={active === 'blockers'}
                     onClick={() => onShortcut('blockers')}
                 />
@@ -133,7 +225,7 @@ export function EligibilitySummary({ rows, active, onShortcut }: Props) {
                     tone="warning"
                     label="Mandatory issues"
                     value={mandatoryIssues}
-                    hint="Not met or partially met"
+                    hint={unchecked && !mandatoryIssues ? 'None found yet · no proof checked' : 'Not met or partially met'}
                     active={active === 'mandatory-issues'}
                     onClick={() => onShortcut('mandatory-issues')}
                 />
@@ -142,7 +234,7 @@ export function EligibilitySummary({ rows, active, onShortcut }: Props) {
                     tone="neutral"
                     label="Needs your input"
                     value={stats.byStatus.unknown}
-                    hint="Engine couldn't decide"
+                    hint="No proof yet: upload it, or decide with evidence"
                     active={active === 'unknown'}
                     onClick={() => onShortcut('unknown')}
                     className="col-span-2 sm:col-span-1"

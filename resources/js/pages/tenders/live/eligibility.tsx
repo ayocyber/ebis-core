@@ -1,5 +1,6 @@
 import { TenderHeader } from '@/components/ebis/tender-header';
 import { EligibilityDashboard } from '@/components/eligibility/eligibility-dashboard';
+import { EligibilityTabs } from '@/components/eligibility/eligibility-tabs';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/app-layout';
 import { formatDate } from '@/lib/ebis';
@@ -7,7 +8,7 @@ import { canEdit } from '@/lib/roles';
 import { type Qualification, qualificationMeta } from '@/lib/rules';
 import { cn } from '@/lib/utils';
 import { type SharedData } from '@/types';
-import type { EligibilityRow, Tender } from '@/types/ebis';
+import type { EligibilityRow, EvidenceOption, Tender } from '@/types/ebis';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, ArrowRight, Info, ListChecks, Loader2, RefreshCw, Scale } from 'lucide-react';
 import { useState } from 'react';
@@ -32,11 +33,13 @@ export default function LiveEligibility({
     rows,
     run,
     confirmedCount,
+    vaultDocuments,
 }: {
     tender: Tender;
     rows: EligibilityRow[];
     run: Run | null;
     confirmedCount: number;
+    vaultDocuments: EvidenceOption[];
 }) {
     const { role, auth, errors } = usePage<SharedData & { errors: Record<string, string> }>().props;
     const editable = canEdit(role);
@@ -60,10 +63,10 @@ export default function LiveEligibility({
             breadcrumbs={[
                 { title: 'Tenders', href: '/tenders' },
                 { title: tender.reference || tender.title, href: route('tenders.show', tender.id) },
-                { title: 'Eligibility', href: route('tenders.eligibility', tender.id) },
+                { title: 'Eligibility & gaps', href: route('tenders.eligibility', tender.id) },
             ]}
         >
-            <Head title={`Eligibility · ${tender.reference || tender.title}`} />
+            <Head title={`Eligibility & gaps · ${tender.reference || tender.title}`} />
 
             <div className="flex w-full flex-1 flex-col gap-6 p-4 sm:p-6 lg:px-8">
                 <TenderHeader
@@ -78,15 +81,25 @@ export default function LiveEligibility({
                             </Button>
                             {editable && run && runButton('Check again')}
                             {run && (
-                                <Button variant="outline" size="sm" asChild>
-                                    <Link href={route('tenders.gaps', tender.id)}>
-                                        Gap plan <ArrowRight className="size-4" />
+                                <Button size="sm" asChild>
+                                    <Link href={route('tenders.decision', tender.id)}>
+                                        Go / No-Go <ArrowRight className="size-4" />
                                     </Link>
                                 </Button>
                             )}
                         </>
                     }
                 />
+
+                {run && (
+                    <EligibilityTabs tenderId={tender.id} active="results" gapCount={rows.filter((r) => r.gap && r.gap.status !== 'closed').length} />
+                )}
+
+                {errors?.evidence_id && (
+                    <p role="alert" className="text-status-not-met text-sm">
+                        {errors.evidence_id}
+                    </p>
+                )}
 
                 {errors?.requirements && (
                     <p role="alert" className="text-status-not-met text-sm">
@@ -146,10 +159,11 @@ export default function LiveEligibility({
                             initialRows={rows}
                             canEdit={editable}
                             currentUserName={auth.user.name}
-                            onOverride={(row, status, reason) =>
+                            vaultDocuments={vaultDocuments}
+                            onOverride={(row, status, reason, evidence) =>
                                 router.post(
                                     route('tenders.assessments.override', [tender.id, row.assessment.id]),
-                                    { status, reason },
+                                    { status, reason, evidence_id: evidence?.id ?? null },
                                     { preserveScroll: true },
                                 )
                             }

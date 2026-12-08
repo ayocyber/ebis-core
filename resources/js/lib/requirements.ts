@@ -1,5 +1,5 @@
 import { vaultCategoryMeta } from '@/lib/vault';
-import type { RequirementCheck } from '@/types/ebis';
+import type { Requirement, RequirementCategory, RequirementCheck } from '@/types/ebis';
 
 const gbp = (n: number) => `£${n.toLocaleString('en-GB')}`;
 
@@ -39,4 +39,26 @@ export function describeCheck(check?: RequirementCheck | null): string {
             return `${check.count ?? 1} or more ${label.toLowerCase()} in the vault`;
         }
     }
+}
+
+const categoryRank = { mandatory: 3, scored: 2, informational: 1 } as const;
+
+/**
+ * Whether an edit makes a requirement easier to pass: a lower type, a removed rule, or a rule
+ * changed other than by raising its numbers. Mirrors `Requirement::isWeakenedBy()`; such
+ * changes wait for an owner.
+ */
+export function weakens(
+    r: Pick<Requirement, 'category' | 'check'>,
+    category: RequirementCategory,
+    check: Record<string, string | number | undefined> & { type: string },
+): boolean {
+    if (categoryRank[category] < categoryRank[r.category]) return true;
+    if (!r.check) return false;
+    if (check.type !== r.check.type) return true;
+    return Object.entries(r.check).some(([key, old]) => {
+        const next = check[key];
+        if (typeof old === 'number') return next === undefined || next === '' || Number(next) < old;
+        return String(next ?? '') !== String(old);
+    });
 }

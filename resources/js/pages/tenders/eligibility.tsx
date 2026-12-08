@@ -1,7 +1,9 @@
 import { TenderHeader } from '@/components/ebis/tender-header';
 import { EligibilityDashboard } from '@/components/eligibility/eligibility-dashboard';
+import { EligibilityTabs } from '@/components/eligibility/eligibility-tabs';
 import { Button } from '@/components/ui/button';
 import { eligibilityRowsFor, findTender } from '@/data/mock-ebis';
+import { useVault } from '@/hooks/use-vault';
 import AppLayout from '@/layouts/app-layout';
 import { canEdit } from '@/lib/roles';
 import { type SharedData } from '@/types';
@@ -13,6 +15,7 @@ export default function TenderEligibility({ tenderId }: { tenderId: string }) {
     const { role, auth } = usePage<SharedData>().props;
     const tender = findTender(tenderId);
     const rows = useMemo(() => eligibilityRowsFor(tenderId), [tenderId]);
+    const { documents } = useVault();
 
     if (!tender) {
         return (
@@ -34,10 +37,10 @@ export default function TenderEligibility({ tenderId }: { tenderId: string }) {
             breadcrumbs={[
                 { title: 'Tenders', href: '/tenders' },
                 { title: tender.reference, href: `/tenders/${tender.id}/eligibility` },
-                { title: 'Eligibility', href: `/tenders/${tender.id}/eligibility` },
+                { title: 'Eligibility & gaps', href: `/tenders/${tender.id}/eligibility` },
             ]}
         >
-            <Head title={`Eligibility · ${tender.reference}`} />
+            <Head title={`Eligibility & gaps · ${tender.reference}`} />
 
             <div className="flex w-full flex-1 flex-col gap-6 p-4 sm:p-6 lg:px-8">
                 <TenderHeader
@@ -54,15 +57,22 @@ export default function TenderEligibility({ tenderId }: { tenderId: string }) {
                                 <Download className="size-4" /> Export
                             </Button>
                             <Button size="sm" asChild>
-                                <Link href={route('tenders.gaps', tender.id)}>
-                                    Continue to gaps <ArrowRight className="size-4" />
+                                <Link href={route('tenders.decision', tender.id)}>
+                                    Go / No-Go <ArrowRight className="size-4" />
                                 </Link>
                             </Button>
                         </>
                     }
                 />
 
-                <EligibilityDashboard initialRows={rows} canEdit={canEdit(role)} currentUserName={auth.user.name} />
+                <EligibilityTabs tenderId={tender.id} active="results" gapCount={rows.filter((r) => r.gap && r.gap.status !== 'closed').length} />
+
+                <EligibilityDashboard
+                    initialRows={rows}
+                    canEdit={canEdit(role)}
+                    currentUserName={auth.user.name}
+                    vaultDocuments={documents.map((d) => ({ id: d.id, title: d.title, category: d.category }))}
+                />
             </div>
         </AppLayout>
     );

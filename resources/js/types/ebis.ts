@@ -136,6 +136,24 @@ export interface Requirement {
     /** Suggestions are unconfirmed until the user accepts them */
     confirmed?: boolean;
     version?: number;
+    /** Read from the tender: its words and where they are can't be edited */
+    sourceLocked?: boolean;
+    /** A person changed how it was read: who, why, and how it read before */
+    humanEdit?: {
+        by: string;
+        at: ISODate;
+        reason: string;
+        was: { title: string; category: RequirementCategory; check: RequirementCheck | null } | null;
+    };
+    /** A change that makes it easier to pass, waiting for an owner */
+    pending?: {
+        remove: boolean;
+        category: RequirementCategory | null;
+        check: RequirementCheck | { type: 'judgement' } | null;
+        reason: string;
+        by: string;
+        at: ISODate;
+    };
 }
 
 /** ELG-01: the rule that checks a hard criterion. */
@@ -186,6 +204,8 @@ export interface StatusOverride {
     reason: string;
     by: string;
     at: ISODate;
+    /** The vault document the person pointed to as proof */
+    evidence?: EvidenceOption;
 }
 
 export interface Assessment {
@@ -309,6 +329,13 @@ export interface EligibilityRow {
 /* ------------------------------------------------------------------ */
 
 export type VaultCategory = 'company' | 'certificate' | 'insurance' | 'financial' | 'experience' | 'people' | 'policy' | 'other';
+
+/** A vault document that can be attached as proof when a person sets a result. */
+export interface EvidenceOption {
+    id: string;
+    title: string;
+    category: VaultCategory;
+}
 
 /** A file in the company's evidence vault. Profile facts are read from it. */
 export interface VaultDocument {

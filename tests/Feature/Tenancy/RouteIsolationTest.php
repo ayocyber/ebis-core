@@ -101,6 +101,8 @@ function ownedRoutes(array $ids): array
         ['POST', "tenders/{$t}/requirements/confirm"],
         ['POST', "tenders/{$t}/requirements/confirm/{$ids['requirement']}"],
         ['PATCH', "tenders/{$t}/requirements/{$ids['requirement']}"],
+        ['POST', "tenders/{$t}/requirements/{$ids['requirement']}/approve"],
+        ['POST', "tenders/{$t}/requirements/{$ids['requirement']}/reject"],
         ['DELETE', "tenders/{$t}/requirements/{$ids['requirement']}"],
         ['GET', "tenders/{$t}/eligibility"],
         ['POST', "tenders/{$t}/eligibility"],

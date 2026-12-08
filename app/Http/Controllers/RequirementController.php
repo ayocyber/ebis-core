@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\RequirementCategory;
 use App\Http\Requests\Tenders\RequirementRequest;
 use App\Models\Requirement;
 use App\Models\Tender;
@@ -23,7 +24,7 @@ class RequirementController extends Controller
     public function index(string $tender): Response
     {
         $tender = Tender::with(['creator', 'documents' => fn ($q) => $q->withoutText()])->findOrFail($tender);
-        $all = Requirement::with('document')->where('tender_id', $tender->id)->get();
+        $all = Requirement::with(['document', 'editor'])->where('tender_id', $tender->id)->get();
 
         $confirmed = $all->whereNotNull('confirmed_at')
             ->sortBy(fn (Requirement $r) => [array_search($r->category->value, ['mandatory', 'scored', 'informational'], true), $r->code])
@@ -59,9 +60,45 @@ class RequirementController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $book->update($req, $data, $user);
+        $result = $book->update($req, $data, $user, (string) $request->validated('reason'), Gate::allows('manage-tenant'));
 
-        return back()->with('success', 'Requirement saved.');
+        return back()->with('success', match ($result) {
+            'pending' => 'This makes the requirement easier to pass, so an owner needs to approve it first.',
+            'unchanged' => 'Nothing changed.',
+            default => 'Requirement saved.',
+        });
+    }
+
+    /** An owner applies a change someone else asked for. */
+    public function approve(Request $request, string $tender, string $requirement, RequirementBook $book): RedirectResponse
+    {
+        Gate::authorize('manage-tenant');
+        $req = $this->pending($tender, $requirement);
+
+        /** @var User $user */
+        $user = $request->user();
+        $book->approve($req, $user);
+
+        return back()->with('success', 'Change approved.');
+    }
+
+    public function reject(Request $request, string $tender, string $requirement, RequirementBook $book): RedirectResponse
+    {
+        Gate::authorize('manage-tenant');
+        $req = $this->pending($tender, $requirement);
+
+        /** @var User $user */
+        $user = $request->user();
+        $book->reject($req, $user);
+
+        return back()->with('success', 'Change turned down. The requirement stays as it was.');
+    }
+
+    private function pending(string $tender, string $requirement): Requirement
+    {
+        $tender = Tender::findOrFail($tender);
+
+        return Requirement::where('tender_id', $tender->id)->whereNotNull('pending_change')->findOrFail($requirement);
     }
 
     /** Confirm one suggestion, or all of them when no id is given. */
@@ -87,6 +124,18 @@ class RequirementController extends Controller
 
         /** @var User $user */
         $user = $request->user();
+
+        // Removing something mandatory makes the tender easier to pass: an owner decides.
+        if ($req->category === RequirementCategory::Mandatory && ! Gate::allows('manage-tenant')) {
+            $reason = $request->validate(
+                ['reason' => ['required', 'string', 'min:10', 'max:500']],
+                ['reason.required' => 'Say why it should go. An owner will approve it.', 'reason.min' => 'Give a bit more detail (10 characters or more).'],
+            )['reason'];
+            $book->requestRemoval($req, $user, $reason);
+
+            return back()->with('success', 'Removing a mandatory requirement needs an owner’s approval. They’ve been asked.');
+        }
+
         $book->remove($req, $user);
 
         return back()->with('success', $req->confirmed_at !== null ? "{$req->code} removed." : 'Suggestion dismissed.');
