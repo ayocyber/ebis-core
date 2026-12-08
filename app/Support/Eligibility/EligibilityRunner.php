@@ -197,8 +197,9 @@ class EligibilityRunner
             return;
         }
 
-        // A gap the check closed itself reopens when the requirement fails again.
-        $reopen = $gap->status === 'closed' && $gap->status_changed_by === null;
+        // A gap the check closed itself reopens when the requirement fails again, and so does a
+        // pass/fail gap someone closed without proving the requirement.
+        $reopen = $gap->status === 'closed' && ($gap->status_changed_by === null || $req->category === RequirementCategory::Mandatory);
         $gap->fill($attributes + ($reopen ? ['status' => 'open', 'status_changed_at' => now()] : []))->save();
     }
 

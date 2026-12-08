@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\AssessmentStatus;
 use App\Enums\AuditCategory;
 use App\Enums\RequirementCategory;
 use App\Enums\TenderStage;
+use App\Models\Assessment;
 use App\Models\EligibilityRun;
 use App\Models\Gap;
 use App\Models\Tender;
@@ -39,7 +41,7 @@ class GapDecisionController extends Controller
         ]);
     }
 
-    public function updateGap(Request $request, string $tender, string $gap): RedirectResponse
+    public function updateGap(Request $request, string $tender, string $gap, EligibilityRunner $runner): RedirectResponse
     {
         Gate::authorize('edit-tenant-data');
         $tender = Tender::findOrFail($tender);
@@ -48,6 +50,17 @@ class GapDecisionController extends Controller
             'status' => ['required', Rule::in(array_keys(self::GAP_STATUS))],
             'owner' => ['sometimes', 'nullable', 'string', 'max:120'],
         ]);
+
+        // A pass/fail requirement is closed by proving it (Met, with proof), not by a click here.
+        if (($data['status'] === 'closed') && $gap->status !== 'closed' && $gap->requirement->category === RequirementCategory::Mandatory) {
+            $run = $runner->latestRun($tender);
+            $met = $run !== null && Assessment::where('run_id', $run->id)->where('requirement_id', $gap->requirement_id)->value('status') === AssessmentStatus::Met->value;
+            if (! $met) {
+                throw ValidationException::withMessages([
+                    'status' => "Set {$gap->requirement->code} to Met, with proof, in the eligibility results. Its gap then closes by itself.",
+                ]);
+            }
+        }
 
         $from = $gap->status;
         $gap->fill($data);

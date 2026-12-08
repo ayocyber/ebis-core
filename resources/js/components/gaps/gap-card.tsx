@@ -44,6 +44,8 @@ export function GapCard({
     const gap = row.gap!;
     const { timing } = gapTiming(gap, workingDaysLeft);
     const closed = gap.status === 'closed';
+    // A pass/fail requirement is only closed by proving it: set it to Met with proof on the Results tab.
+    const needsProof = row.requirement.category === 'mandatory' && row.assessment.status !== 'met' && !closed;
     const dueBy = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(addWorkingDays(new Date(), gap.timeToCloseDays));
 
     return (
@@ -143,7 +145,12 @@ export function GapCard({
                                     type="button"
                                     role="radio"
                                     aria-checked={active}
-                                    disabled={!canEdit}
+                                    disabled={!canEdit || (value === 'closed' && needsProof)}
+                                    title={
+                                        value === 'closed' && needsProof
+                                            ? `Set ${row.requirement.code} to Met with proof on the Results tab first.`
+                                            : undefined
+                                    }
                                     onClick={() => onStatusChange(value)}
                                     className={cn(
                                         'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all disabled:cursor-not-allowed',
@@ -159,6 +166,11 @@ export function GapCard({
                         })}
                     </div>
                 </div>
+                {needsProof && canEdit && (
+                    <p className="text-muted-foreground -mt-1 text-right text-xs">
+                        Pass/fail: it closes when you set {row.requirement.code} to Met, with proof, on the Results tab.
+                    </p>
+                )}
             </div>
         </article>
     );
