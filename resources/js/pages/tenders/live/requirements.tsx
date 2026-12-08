@@ -1,15 +1,16 @@
-import { CategoryBadge } from '@/components/ebis/badges';
+import { CategoryBadge, KindBadge } from '@/components/ebis/badges';
 import { TenderHeader } from '@/components/ebis/tender-header';
 import { RequirementFormDialog } from '@/components/requirements/requirement-form-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import AppLayout from '@/layouts/app-layout';
 import { categoryMeta, topicLabels } from '@/lib/ebis';
+import { requirementKind } from '@/lib/requirement-kind';
 import { describeCheck } from '@/lib/requirements';
-import { canEdit } from '@/lib/roles';
+import { canEdit, isOwner } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 import { type SharedData } from '@/types';
-import type { Requirement, RequirementCategory, Tender } from '@/types/ebis';
+import type { Requirement, RequirementCategory, RequirementCheck, Tender } from '@/types/ebis';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
@@ -21,8 +22,10 @@ import {
     ListChecks,
     PackageOpen,
     Pencil,
+    PencilLine,
     Plus,
     Scale,
+    ShieldAlert,
     Trash2,
     X,
 } from 'lucide-react';
@@ -41,6 +44,16 @@ export default function LiveRequirements({
 }) {
     const { role } = usePage<SharedData>().props;
     const editable = canEdit(role);
+    const owner = isOwner(role);
+    const [removeReason, setRemoveReason] = useState('');
+    // Taking away a mandatory requirement waits for an owner, with a reason.
+    const removalNeedsApproval = (r: Requirement | null) => r !== null && r.category === 'mandatory' && !owner;
+    const review = owner
+        ? {
+              onApprove: (r: Requirement) => post(route('tenders.requirements.approve', [tender.id, r.id])),
+              onReject: (r: Requirement) => post(route('tenders.requirements.reject', [tender.id, r.id])),
+          }
+        : {};
     const [form, setForm] = useState<{ editing?: Requirement } | null>(null);
     const [removing, setRemoving] = useState<Requirement | null>(null);
     const [busy, setBusy] = useState(false);
@@ -141,6 +154,7 @@ export default function LiveRequirements({
                                 <RequirementRow
                                     key={s.id}
                                     req={s}
+                                    {...review}
                                     actions={
                                         editable && (
                                             <>
@@ -155,9 +169,11 @@ export default function LiveRequirements({
                                                 <IconButton
                                                     label="Dismiss"
                                                     onClick={() =>
-                                                        router.delete(route('tenders.requirements.destroy', [tender.id, s.id]), {
-                                                            preserveScroll: true,
-                                                        })
+                                                        removalNeedsApproval(s)
+                                                            ? setRemoving(s)
+                                                            : router.delete(route('tenders.requirements.destroy', [tender.id, s.id]), {
+                                                                  preserveScroll: true,
+                                                              })
                                                     }
                                                     icon={X}
                                                 />
@@ -199,6 +215,7 @@ export default function LiveRequirements({
                                                 <RequirementRow
                                                     key={r.id}
                                                     req={r}
+                                                    {...review}
                                                     actions={
                                                         editable && (
                                                             <>
@@ -245,26 +262,49 @@ export default function LiveRequirements({
                     <Dialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>
                         <DialogContent className="sm:max-w-md">
                             <DialogHeader>
-                                <DialogTitle>Remove {removing?.code}?</DialogTitle>
+                                <DialogTitle>{removing?.confirmed ? `Remove ${removing.code}?` : 'Dismiss this suggestion?'}</DialogTitle>
                                 <DialogDescription>
-                                    “{removing?.title}” will no longer be checked. The removal is recorded in the activity log.
+                                    {removalNeedsApproval(removing)
+                                        ? `“${removing?.title}” is mandatory, so removing it makes the tender easier to pass. An owner has to approve it; until then it stays.`
+                                        : `“${removing?.title}” will no longer be checked. The removal is recorded in the activity log.`}
                                 </DialogDescription>
                             </DialogHeader>
+                            {removalNeedsApproval(removing) && (
+                                <label className="block space-y-1.5">
+                                    <span className="text-sm font-medium">Why should it go?</span>
+                                    <textarea
+                                        value={removeReason}
+                                        onChange={(e) => setRemoveReason(e.target.value)}
+                                        rows={2}
+                                        placeholder="e.g. It describes the council’s own duty, not something we have to do."
+                                        className="border-input placeholder:text-muted-foreground focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+                                    />
+                                </label>
+                            )}
                             <DialogFooter>
                                 <Button variant="ghost" onClick={() => setRemoving(null)}>
                                     Cancel
                                 </Button>
                                 <Button
                                     variant="destructive"
+                                    disabled={removalNeedsApproval(removing) && removeReason.trim().length < 10}
                                     onClick={() =>
                                         removing &&
                                         router.delete(route('tenders.requirements.destroy', [tender.id, removing.id]), {
+                                            data: removalNeedsApproval(removing) ? { reason: removeReason.trim() } : {},
                                             preserveScroll: true,
-                                            onFinish: () => setRemoving(null),
+                                            onFinish: () => {
+                                                setRemoving(null);
+                                                setRemoveReason('');
+                                            },
                                         })
                                     }
                                 >
-                                    Remove requirement
+                                    {removalNeedsApproval(removing)
+                                        ? 'Ask an owner to approve'
+                                        : removing?.confirmed
+                                          ? 'Remove requirement'
+                                          : 'Dismiss'}
                                 </Button>
                             </DialogFooter>
                         </DialogContent>
@@ -275,7 +315,18 @@ export default function LiveRequirements({
     );
 }
 
-function RequirementRow({ req: r, actions }: { req: Requirement; actions?: React.ReactNode }) {
+function RequirementRow({
+    req: r,
+    actions,
+    onApprove,
+    onReject,
+}: {
+    req: Requirement;
+    actions?: React.ReactNode;
+    /** Owners only: decide a change someone else asked for */
+    onApprove?: (r: Requirement) => void;
+    onReject?: (r: Requirement) => void;
+}) {
     const where = [r.source.documentName, r.source.page ? `page ${r.source.page}` : null, r.source.section ? `clause ${r.source.section}` : null]
         .filter(Boolean)
         .join(' · ');
@@ -286,6 +337,7 @@ function RequirementRow({ req: r, actions }: { req: Requirement; actions?: React
                 <div className="flex flex-wrap items-center gap-2">
                     {r.confirmed && r.code && <span className="text-muted-foreground font-mono text-xs">{r.code}</span>}
                     <CategoryBadge category={r.category} />
+                    <KindBadge kind={requirementKind(r)} />
                     <span className="text-muted-foreground text-xs">{topicLabels[r.topic]}</span>
                     {r.category === 'scored' && r.weight ? <span className="text-muted-foreground text-xs">· {r.weight}%</span> : null}
                 </div>
@@ -303,6 +355,8 @@ function RequirementRow({ req: r, actions }: { req: Requirement; actions?: React
                         </span>
                     )}
                 </div>
+                {r.humanEdit && <EditedNote edit={r.humanEdit} />}
+                {r.pending && <PendingNote req={r} onApprove={onApprove} onReject={onReject} />}
             </div>
             {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
         </li>
@@ -314,5 +368,66 @@ function IconButton({ label, onClick, icon: Icon }: { label: string; onClick: ()
         <Button variant="ghost" size="icon" className="text-muted-foreground size-8" onClick={onClick} aria-label={label} title={label}>
             <Icon className="size-4" />
         </Button>
+    );
+}
+
+/** How a requirement read before a person changed it, and their reason. */
+function EditedNote({ edit }: { edit: NonNullable<Requirement['humanEdit']> }) {
+    const was = edit.was;
+    return (
+        <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+            <PencilLine className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+                <span className="font-medium">Changed by {edit.by}</span>
+                {was && (
+                    <>
+                        {' '}
+                        · read as {categoryMeta[was.category].label}, {describeCheck(was.check).toLowerCase()}
+                    </>
+                )}{' '}
+                · “{edit.reason}”
+            </span>
+        </p>
+    );
+}
+
+/** A change that makes it easier to pass, waiting for an owner. Owners can decide it here. */
+function PendingNote({
+    req: r,
+    onApprove,
+    onReject,
+}: {
+    req: Requirement;
+    onApprove?: (r: Requirement) => void;
+    onReject?: (r: Requirement) => void;
+}) {
+    const p = r.pending!;
+    const what = p.remove
+        ? 'remove it'
+        : [
+              p.category && p.category !== r.category ? `make it ${categoryMeta[p.category].label}` : null,
+              p.check ? `check it by: ${describeCheck(p.check.type === 'judgement' ? null : (p.check as RequirementCheck)).toLowerCase()}` : null,
+          ]
+              .filter(Boolean)
+              .join(' and ');
+    return (
+        <div className="border-status-partial/30 bg-status-partial/[0.06] flex flex-col gap-2 rounded-md border px-2.5 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-start gap-1.5">
+                <ShieldAlert className="text-status-partial mt-0.5 size-3.5 shrink-0" />
+                <span>
+                    <span className="font-medium">Waiting for an owner:</span> {p.by} asked to {what || 'change it'} · “{p.reason}”
+                </span>
+            </p>
+            {onApprove && onReject && (
+                <span className="flex shrink-0 gap-1.5">
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => onReject(r)}>
+                        Turn down
+                    </Button>
+                    <Button size="sm" className="h-7" onClick={() => onApprove(r)}>
+                        Approve
+                    </Button>
+                </span>
+            )}
+        </div>
     );
 }

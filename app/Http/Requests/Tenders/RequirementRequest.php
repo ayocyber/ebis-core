@@ -43,6 +43,8 @@ class RequirementRequest extends FormRequest
             'check.name' => ['required_if:check.type,certification', 'nullable', 'string', 'max:100'],
             'check.category' => ['required_if:check.type,vault_documents', 'nullable', Rule::enum(VaultCategory::class)],
             'check.count' => ['nullable', 'integer', 'min:1', 'max:20'],
+            // Every change to how a requirement reads is explained.
+            'reason' => [$this->isMethod('PATCH') ? 'required' : 'nullable', 'string', 'min:10', 'max:500'],
         ];
     }
 
@@ -57,6 +59,8 @@ class RequirementRequest extends FormRequest
             'check.kind.required_if' => 'Choose which insurance this is.',
             'check.name.required_if' => 'Name the certificate, e.g. ISO 9001.',
             'check.category.required_if' => 'Choose which kind of vault document proves it.',
+            'reason.required' => 'Say why you are changing it. Your reason is shown next to the change.',
+            'reason.min' => 'Give a bit more detail (10 characters or more).',
         ];
     }
 
@@ -68,7 +72,7 @@ class RequirementRequest extends FormRequest
      */
     public function toColumns(): array
     {
-        $data = $this->safe()->except('check');
+        $data = $this->safe()->except(['check', 'reason']);
         $check = $this->validated('check');
 
         if (is_array($check) && ($check['type'] ?? 'judgement') !== 'judgement') {

@@ -22,7 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $reasoning
  * @property list<array<string, mixed>> $facts
  * @property array{factLabel: string, expiresAt: string}|null $stale
- * @property array{previousStatus: string, reason: string, by: string, at: string}|null $override
+ * @property array{previousStatus: string, reason: string, by: string, at: string, evidence?: array{id: string, title: string, category: string}}|null $override
  * @property bool $reviewed
  * @property Carbon $created_at
  * @property Carbon $updated_at

@@ -152,8 +152,9 @@ class OpportunityTenders
 
     private function download(string $url, string $title): ?UploadedFile
     {
-        // Only the government sites themselves: buyer portals need a login.
-        if (! preg_match('#^https://www\.(contractsfinder|find-tender)\.service\.gov\.uk/#i', $url)) {
+        // Only government notice sites that publish files openly: buyer portals (and
+        // MyTenders) need a login, and their terms are the supplier's to accept.
+        if (! preg_match('#^https://www\.((contractsfinder|find-tender)\.service\.gov\.uk|sell2wales\.gov\.wales)/#i', $url)) {
             return null;
         }
 

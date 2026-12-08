@@ -1,6 +1,7 @@
-import { CategoryBadge, Kbd, MethodBadge, StaleBadge, StatusBadge } from '@/components/ebis/badges';
+import { CategoryBadge, Kbd, KindBadge, MethodBadge, StaleBadge, StatusBadge } from '@/components/ebis/badges';
 import { Input } from '@/components/ui/input';
 import { categoryMeta, severityMeta, statusMeta, statusOrder, topicLabels } from '@/lib/ebis';
+import { requirementKind } from '@/lib/requirement-kind';
 import { cn } from '@/lib/utils';
 import type { AssessmentStatus, EligibilityRow, RequirementCategory } from '@/types/ebis';
 import { ChevronRight, Eye, Search, SearchX, X } from 'lucide-react';
@@ -296,7 +297,10 @@ function MatrixRow({ row, index, selected, onOpen }: { row: EligibilityRow; inde
                             {r.title}
                             {r.weight ? <span className="text-muted-foreground ml-2 text-xs font-normal tabular-nums">{r.weight} pts</span> : null}
                         </p>
-                        <p className="text-muted-foreground mt-0.5 line-clamp-1 text-xs">{a.summary}</p>
+                        <p className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs">
+                            <KindBadge kind={requirementKind(r, a.method)} className="px-1.5 py-0 text-[10px]" />
+                            <span className="line-clamp-1">{a.summary}</span>
+                        </p>
                     </div>
                     {gap && (
                         <span
@@ -317,6 +321,14 @@ function MatrixRow({ row, index, selected, onOpen }: { row: EligibilityRow; inde
                     <StatusBadge status={a.status} />
                     {a.stale && <StaleBadge expiresAt={a.stale.expiresAt} className="text-[10px]" />}
                     {a.override && <span className="text-muted-foreground text-[10px]">Overridden</span>}
+                    {r.humanEdit && (
+                        <span
+                            className="text-[10px] text-amber-700 dark:text-amber-300"
+                            title={`Changed by ${r.humanEdit.by}: “${r.humanEdit.reason}”`}
+                        >
+                            Requirement edited
+                        </span>
+                    )}
                 </div>
             </td>
             <td className="hidden align-top lg:table-cell">
@@ -344,6 +356,7 @@ function MobileRow({ row, selected, onOpen }: { row: EligibilityRow; selected: b
                     <div className="flex items-center gap-2">
                         <span className="text-muted-foreground font-mono text-xs">{r.code}</span>
                         <CategoryBadge category={r.category} className="px-1.5 py-0 text-[10px]" />
+                        <KindBadge kind={requirementKind(r, a.method)} className="px-1.5 py-0 text-[10px]" />
                         {gap && (
                             <span className={cn('rounded px-1 text-[10px] font-semibold uppercase', severityMeta[gap.severity].className)}>
                                 {severityMeta[gap.severity].label}

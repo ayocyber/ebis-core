@@ -135,19 +135,109 @@ class RequirementBook
     }
 
     /**
-     * TUN-03: edits bump the version and record what changed.
+     * TUN-03: edits bump the version and record what changed, and why. The tender's own
+     * words and where they are can't be changed on a requirement read from the tender.
+     * A change that makes it easier to pass only waits for an owner, unless an owner makes it.
      *
      * @param  array<string, mixed>  $data
+     * @return 'saved'|'pending'|'unchanged'
      */
-    public function update(Requirement $req, array $data, User $by): Requirement
+    public function update(Requirement $req, array $data, User $by, string $reason, bool $canApprove): string
     {
-        return DB::transaction(function () use ($req, $data, $by) {
+        if ($req->sourceLocked()) {
+            unset($data['document_id'], $data['page'], $data['section'], $data['quote']);
+        }
+
+        $probe = (clone $req)->fill($data);
+        $changed = array_keys($probe->getDirty());
+        if ($changed === []) {
+            return 'unchanged';
+        }
+
+        if (! $canApprove && $req->isWeakenedBy($data)) {
+            DB::transaction(function () use ($req, $data, $changed, $by, $reason) {
+                $req->forceFill(['pending_change' => [
+                    'data' => array_intersect_key($data, array_flip($changed)),
+                    'reason' => $reason,
+                    'by' => $by->name,
+                    'by_id' => $by->getKey(),
+                    'at' => now()->toIso8601ZuluString(),
+                ]])->save();
+                AuditLog::record(AuditCategory::Requirements, 'asked an owner to approve a change to', $this->label($req), "“{$reason}”", $req, $by, $req->tender_id);
+            });
+
+            return 'pending';
+        }
+
+        $this->apply($req, $data, $by, $reason);
+
+        return 'saved';
+    }
+
+    /** An owner approves a waiting change: it is applied as the person who asked for it, and both are logged. */
+    public function approve(Requirement $req, User $owner): void
+    {
+        $pending = $req->pending_change;
+        if ($pending === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($req, $owner, $pending) {
+            $asker = User::find($pending['by_id']) ?? $owner;
+            $req->forceFill(['pending_change' => null])->save();
+            AuditLog::record(AuditCategory::Requirements, 'approved the change to', $this->label($req), "Asked by {$pending['by']}: “{$pending['reason']}”", $req, $owner, $req->tender_id);
+
+            if ($pending['remove'] ?? false) {
+                $this->remove($req, $asker);
+            } else {
+                $this->apply($req, $pending['data'] ?? [], $asker, $pending['reason']);
+            }
+        });
+    }
+
+    public function reject(Requirement $req, User $owner): void
+    {
+        $pending = $req->pending_change;
+        if ($pending === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($req, $owner, $pending) {
+            $req->forceFill(['pending_change' => null])->save();
+            AuditLog::record(AuditCategory::Requirements, 'turned down the change to', $this->label($req), "Asked by {$pending['by']}: “{$pending['reason']}”", $req, $owner, $req->tender_id);
+        });
+    }
+
+    /** Removing a mandatory requirement is the biggest weakening of all, so it waits for an owner too. */
+    public function requestRemoval(Requirement $req, User $by, string $reason): void
+    {
+        DB::transaction(function () use ($req, $by, $reason) {
+            $req->forceFill(['pending_change' => [
+                'remove' => true,
+                'reason' => $reason,
+                'by' => $by->name,
+                'by_id' => $by->getKey(),
+                'at' => now()->toIso8601ZuluString(),
+            ]])->save();
+            AuditLog::record(AuditCategory::Requirements, 'asked an owner to approve removing', $this->label($req), "“{$reason}”", $req, $by, $req->tender_id);
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function apply(Requirement $req, array $data, User $by, string $reason): void
+    {
+        DB::transaction(function () use ($req, $data, $by, $reason) {
             $before = $req->only(array_keys($data));
+            // Keep how it first read, so everyone can see what a person changed.
+            $asRead = $req->as_read ?? ['title' => $req->title, 'category' => $req->category->value, 'check_rule' => $req->check_rule];
             $req->fill($data);
             $changed = array_keys($req->getDirty());
             if ($changed === []) {
-                return $req;
+                return;
             }
+            $req->forceFill(['as_read' => $asRead, 'edit_reason' => $reason, 'edited_by' => $by->getKey(), 'edited_at' => now()]);
 
             // A new category means a new code (M-02 becoming S-03).
             if (in_array('category', $changed, true) && $req->confirmed_at !== null) {
@@ -160,11 +250,15 @@ class RequirementBook
                 $detail = in_array('title', $changed, true)
                     ? "“{$before['title']}” → “{$req->title}”"
                     : 'Changed '.implode(', ', array_map(fn (string $c) => str_replace(['_rule', '_'], ['', ' '], $c), $changed));
-                AuditLog::record(AuditCategory::Requirements, 'edited requirement', "{$req->code} · {$req->title}", $detail, $req, $by, $req->tender_id);
+                AuditLog::record(AuditCategory::Requirements, 'edited requirement', "{$req->code} · {$req->title}", "{$detail} · “{$reason}”", $req, $by, $req->tender_id);
             }
-
-            return $req;
         });
+    }
+
+    /** "M-01 · Title", or just the title for a suggestion that has no code yet. */
+    private function label(Requirement $req): string
+    {
+        return $req->code !== null ? "{$req->code} · {$req->title}" : $req->title;
     }
 
     /** Dismissing a suggestion, or removing a confirmed requirement (logged). */

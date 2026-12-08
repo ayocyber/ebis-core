@@ -148,11 +148,14 @@ it('shows the tenders that match the company, and says why', function () {
 
 it('starts a tender from an opportunity, reading the notice and its attachments', function () {
     $pdf = TenderFiles::pdf('Specification.pdf', ['Specification. The supplier must provide 24/7 monitoring of all network devices.']);
+    $welsh = TenderFiles::pdf('Welsh.pdf', ['Service specification. The supplier must hold Cyber Essentials Plus.']);
     Http::fake([
         'www.find-tender.service.gov.uk/api/*' => Http::response(['releases' => [release(['documents' => [
             ['title' => 'Specification', 'url' => 'https://www.contractsfinder.service.gov.uk/Notice/Attachment/abc', 'format' => 'application/pdf'],
             ['title' => 'Full pack', 'url' => 'https://www.delta-esourcing.com/pack.zip'],
+            ['title' => 'Service specification', 'url' => 'https://www.sell2wales.gov.wales/Assets/NoticeBuilder_FileDownload.aspx?id=1'],
         ]])], 'links' => []]),
+        'www.sell2wales.gov.wales/*' => Http::response((string) file_get_contents($welsh->getRealPath()), 200, ['Content-Type' => 'application/pdf']),
         'www.contractsfinder.service.gov.uk/Published/*' => Http::response(['releases' => [], 'links' => []]),
         'www.contractsfinder.service.gov.uk/Notice/Attachment/*' => Http::response((string) file_get_contents($pdf->getRealPath()), 200, [
             'Content-Type' => 'application/pdf',
@@ -171,7 +174,7 @@ it('starts a tender from an opportunity, reading the notice and its attachments'
             ->and($tender->estimated_value)->toBe(1600000)
             ->and($tender->source_url)->toBe($o->url)
             ->and($tender->portal_url)->toBe('https://www.delta-esourcing.com/tenders/123')
-            ->and($tender->documents->pluck('name')->sort()->values()->all())->toBe(['Specification.pdf', 'Tender notice - Find a Tender.docx'])
+            ->and($tender->documents->pluck('name')->sort()->values()->all())->toBe(['Specification.pdf', 'Tender notice - Find a Tender.docx', 'service specification.pdf'])
             ->and($tender->documents->firstWhere('name', 'Tender notice - Find a Tender.docx')->role)->toBe('Published notice');
 
         $found = Requirement::where('tender_id', $tender->id)->get();

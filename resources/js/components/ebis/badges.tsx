@@ -1,4 +1,5 @@
 import { categoryMeta, deadlineLabel, deadlineTone, formatDate, severityMeta, statusMeta } from '@/lib/ebis';
+import { kindMeta, type RequirementKind } from '@/lib/requirement-kind';
 import { AI_REVIEW_THRESHOLD, methodMeta } from '@/lib/rules';
 import { cn } from '@/lib/utils';
 import type { AssessmentStatus, GapSeverity, RequirementCategory } from '@/types/ebis';
@@ -161,5 +162,17 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
         >
             {children}
         </kbd>
+    );
+}
+
+/** How a requirement is proved: a document, a person's judgement, or nothing (background). */
+export function KindBadge({ kind, className }: { kind: RequirementKind; className?: string }) {
+    const meta = kindMeta[kind];
+    const Icon = meta.icon;
+    return (
+        <span className={cn(pillBase, meta.className, className)} title={meta.hint}>
+            <Icon className="size-3" aria-hidden />
+            {meta.label}
+        </span>
     );
 }

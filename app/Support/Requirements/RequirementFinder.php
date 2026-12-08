@@ -26,6 +26,13 @@ class RequirementFinder
 
     private const SCORED = '/\b(scored|marks?|weighting|weighted|evaluated|evaluation criteria|quality score)\b/i';
 
+    /** Says what the buyer or the law must do ("local authorities must…", "the Code of Practice states…"). */
+    private const BUYER_DUTY = '/\b(?:local authorit(?:y|ies)|councils?|the (?:council|authority|commissioner|buyer|department|trust|ICB)|commissioners?)\b[^.;]{0,80}?\b(?:must|shall|will|are required|is required|has a duty|have a duty|should)\b'
+        .'|\b(?:code of practice|act \d{4}|regulations? \d{4}|guidance)\b[^.;]{0,40}?\b(?:states?|requires?|sets out|says)\b/i';
+
+    /** Names the bidder, so the line asks something of them after all. */
+    private const BIDDER = '/\b(?:you|your|bidders?|tenderers?|suppliers?|providers?|contractors?|applicants?|organisations?|the successful)\b/i';
+
     private const MONEY = '(?:£|GBP\s?)\s?([\d][\d,]*(?:\.\d+)?)\s*(m\b|million|k\b|thousand)?';
 
     /**
@@ -99,6 +106,10 @@ class RequirementFinder
             (bool) preg_match(self::STRONG, $body) => RequirementCategory::Mandatory,
             default => RequirementCategory::Informational,
         };
+        // "Local authorities must arrange…" is the buyer's own duty: background for the bidder, not something to prove.
+        if ($category === RequirementCategory::Mandatory && ! $criterion && self::isBackground($body)) {
+            $category = RequirementCategory::Informational;
+        }
         $topic = $this->topic($body);
 
         // One sentence can set several insurance levels; each becomes its own requirement.
@@ -143,6 +154,14 @@ class RequirementFinder
 
         return (bool) preg_match('/^(?:\d{1,2}\.|section\s+\d+\b)\s*[-–:]?\s*[A-Za-z]/i', $s)
             || (bool) preg_match(self::CRITERIA_HEADING, $s);
+    }
+
+    /** About what the buyer or the law must do, without asking anything of the bidder. Pass/fail lines are never background. */
+    private static function isBackground(string $s): bool
+    {
+        return preg_match(self::BUYER_DUTY, $s) === 1
+            && preg_match(self::BIDDER, $s) !== 1
+            && preg_match('/pass\/fail|pass or fail/i', $s) !== 1;
     }
 
     private function topic(string $s): RequirementTopic

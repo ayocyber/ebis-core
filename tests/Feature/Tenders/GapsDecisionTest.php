@@ -64,19 +64,28 @@ it('tracks gap progress and logs each change', function () {
     $gap = gapFor($this->tenant, 'Method statement');
 
     $this->patch("/tenders/{$this->tender->id}/gaps/{$gap->id}", ['status' => 'in_progress', 'owner' => 'Kemi Adebayo'])->assertSessionHas('success');
-    $this->patch("/tenders/{$this->tender->id}/gaps/{$gap->id}", ['status' => 'closed']);
     $this->patch("/tenders/{$this->tender->id}/gaps/{$gap->id}", ['status' => 'done'])->assertSessionHasErrors('status');
 
     $gap->refresh();
-    expect($gap->status)->toBe('closed')->and($gap->owner)->toBe('Kemi Adebayo')->and($gap->status_changed_by)->toBe($this->owner->id);
+    expect($gap->status)->toBe('in_progress')->and($gap->owner)->toBe('Kemi Adebayo')->and($gap->status_changed_by)->toBe($this->owner->id);
 
     $events = forCompany($this->tenant, fn () => AuditEvent::where('category', 'gap')->orderBy('id')->get());
-    expect($events->pluck('detail')->all())->toBe(['Open → In progress · owner Kemi Adebayo', 'In progress → Closed · owner Kemi Adebayo'])
-        ->and($events[1]->action)->toBe('closed the gap');
+    expect($events->pluck('detail')->all())->toBe(['Open → In progress · owner Kemi Adebayo'])
+        ->and($events[0]->action)->toBe('updated the gap');
+});
 
-    // A gap the user closed stays closed when the check runs again.
+it('closes a pass/fail gap only by proving the requirement, not by a click', function () {
+    $this->actingAs($this->owner)->post("/tenders/{$this->tender->id}/eligibility");
+    $gap = gapFor($this->tenant, 'Method statement');
+
+    $this->patch("/tenders/{$this->tender->id}/gaps/{$gap->id}", ['status' => 'closed'])
+        ->assertSessionHasErrors(['status' => 'Set M-03 to Met, with proof, in the eligibility results. Its gap then closes by itself.']);
+    expect($gap->fresh()->status)->toBe('open');
+
+    // One closed by hand before this rule reopens at the next check while it is still unproven.
+    $gap->forceFill(['status' => 'closed', 'status_changed_by' => $this->owner->id])->save();
     $this->post("/tenders/{$this->tender->id}/eligibility");
-    expect($gap->fresh()->status)->toBe('closed');
+    expect($gap->fresh()->status)->toBe('open');
 });
 
 it('records a decision to bid only once every open mandatory gap is accepted', function () {

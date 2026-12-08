@@ -1,25 +1,25 @@
-import { stageIndex, stages } from '@/lib/ebis';
+import { stepGroups, stepIndex } from '@/lib/ebis';
 import { cn } from '@/lib/utils';
 import type { TenderStage } from '@/types/ebis';
 import { Check } from 'lucide-react';
 
 /**
- * Horizontal progress through the 10-stage ProcurPilot workflow.
+ * Horizontal progress through the ProcurPilot workflow, shown as grouped steps (see `stepGroups`).
  * Scrolls sideways on small screens instead of wrapping.
  */
 export function StageStepper({ current, viewing }: { current: TenderStage; viewing?: TenderStage }) {
-    const currentIdx = stageIndex(current);
-    const viewingIdx = stageIndex(viewing ?? current);
+    const currentIdx = stepIndex(current);
+    const viewingIdx = stepIndex(viewing ?? current);
 
     return (
         <nav aria-label="Bid workflow" className="-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
             <ol className="flex min-w-max items-center gap-1">
-                {stages.map((stage, i) => {
+                {stepGroups.map((step, i) => {
                     const done = i < currentIdx;
                     const active = i === viewingIdx;
                     const upcoming = i > currentIdx;
                     return (
-                        <li key={stage.id} className="flex items-center gap-1">
+                        <li key={step.label} className="flex items-center gap-1">
                             <span
                                 aria-current={active ? 'step' : undefined}
                                 className={cn(
@@ -39,9 +39,9 @@ export function StageStepper({ current, viewing }: { current: TenderStage; viewi
                                 >
                                     {done && !active ? <Check className="size-3" strokeWidth={3} /> : i + 1}
                                 </span>
-                                {stage.label}
+                                {step.label}
                             </span>
-                            {i < stages.length - 1 && (
+                            {i < stepGroups.length - 1 && (
                                 <span className={cn('h-px w-3', i < currentIdx ? 'bg-status-met/50' : 'bg-border')} aria-hidden />
                             )}
                         </li>

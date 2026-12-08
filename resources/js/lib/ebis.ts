@@ -140,6 +140,25 @@ export function stageIndex(stage: TenderStage): number {
     return stages.findIndex((s) => s.id === stage);
 }
 
+/**
+ * The steps the user sees in the stepper. Some workflow stages are grouped because the user
+ * never acts on them separately: extraction runs by itself after upload, one eligibility
+ * check produces both the results and the gaps, and compliance moves into drafting on its own.
+ */
+export const stepGroups: { label: string; stages: TenderStage[] }[] = [
+    { label: 'Upload', stages: ['intake', 'extraction'] },
+    { label: 'Requirements', stages: ['requirements'] },
+    { label: 'Eligibility & gaps', stages: ['eligibility', 'gaps'] },
+    { label: 'Go / No-Go', stages: ['decision'] },
+    { label: 'Bid', stages: ['compliance', 'drafting'] },
+    { label: 'Validation', stages: ['validation'] },
+    { label: 'Sign-off', stages: ['submitted'] },
+];
+
+export function stepIndex(stage: TenderStage): number {
+    return stepGroups.findIndex((g) => g.stages.includes(stage));
+}
+
 /* ------------------------------------------------------------------ */
 /* Formatters                                                          */
 /* ------------------------------------------------------------------ */

@@ -120,6 +120,10 @@ Route::middleware(['auth', 'tenant', 'own-tender'])->group(function () {
         ->whereUuid(['tender', 'requirement'])->name('tenders.requirements.confirm');
     Route::patch('tenders/{tender}/requirements/{requirement}', [RequirementController::class, 'update'])
         ->whereUuid(['tender', 'requirement'])->name('tenders.requirements.update');
+    Route::post('tenders/{tender}/requirements/{requirement}/approve', [RequirementController::class, 'approve'])
+        ->whereUuid(['tender', 'requirement'])->name('tenders.requirements.approve');
+    Route::post('tenders/{tender}/requirements/{requirement}/reject', [RequirementController::class, 'reject'])
+        ->whereUuid(['tender', 'requirement'])->name('tenders.requirements.reject');
     Route::delete('tenders/{tender}/requirements/{requirement}', [RequirementController::class, 'destroy'])
         ->whereUuid(['tender', 'requirement'])->name('tenders.requirements.destroy');
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AssessmentStatus;
 use App\Enums\TenantRole;
 use App\Models\Assessment;
 use App\Models\AuditEvent;
@@ -62,6 +63,14 @@ function latestResults(Tenant $tenant): array
         ->assessments()->with('requirement')->get()->keyBy(fn ($a) => $a->requirement->title)->all());
 }
 
+/** @return array<string, Assessment> */
+function latestResultsAfterRun($test): array
+{
+    $test->actingAs($test->owner)->post("/tenders/{$test->tender->id}/eligibility");
+
+    return latestResults($test->tenant);
+}
+
 it('checks every requirement by its rule, without guessing', function () {
     $this->actingAs($this->owner)->post("/tenders/{$this->tender->id}/eligibility")
         ->assertRedirect("/tenders/{$this->tender->id}/eligibility")
@@ -109,9 +118,11 @@ it('closes a gap when the evidence arrives, and keeps the user’s call while th
     $this->actingAs($this->owner)->post("/tenders/{$this->tender->id}/eligibility");
     $judgement = latestResults($this->tenant)['Method statement'];
 
-    $this->post("/tenders/{$this->tender->id}/assessments/{$judgement->id}/override", ['status' => 'met', 'reason' => 'We have a template that fits.'])
+    $proof = inCompany($this->tenant, fn () => VaultDocument::where('title', 'Case study — Riverside NHS')->sole());
+    $this->post("/tenders/{$this->tender->id}/assessments/{$judgement->id}/override", ['status' => 'met', 'reason' => 'We have a template that fits.', 'evidence_id' => $proof->id])
         ->assertSessionHas('success');
-    expect($judgement->fresh()->override['previousStatus'])->toBe('unknown');
+    expect($judgement->fresh()->override['previousStatus'])->toBe('unknown')
+        ->and($judgement->fresh()->override['evidence']['title'])->toBe('Case study — Riverside NHS');
 
     inCompany($this->tenant, fn () => VaultDocument::factory()->create(['title' => 'ISO 14001:2015']));
     $this->get("/tenders/{$this->tender->id}/eligibility")->assertInertia(fn ($page) => $page->where('run.outdated', true));
@@ -128,7 +139,7 @@ it('closes a gap when the evidence arrives, and keeps the user’s call while th
     // Editing the requirement means the old call no longer applies.
     $req = $r['Method statement']->requirement;
     $this->patch("/tenders/{$this->tender->id}/requirements/{$req->id}", [
-        'title' => 'Method statement', 'text' => 'Now with a 3-page limit', 'category' => 'mandatory', 'topic' => 'technical',
+        'title' => 'Method statement', 'text' => 'Now with a 3-page limit', 'category' => 'mandatory', 'topic' => 'technical', 'reason' => 'The clarification added a page limit.',
     ]);
     $this->post("/tenders/{$this->tender->id}/eligibility");
     expect(latestResults($this->tenant)['Method statement']->status->value)->toBe('unknown');
@@ -137,13 +148,51 @@ it('closes a gap when the evidence arrives, and keeps the user’s call while th
 it('logs the run and every override', function () {
     $this->actingAs($this->owner)->post("/tenders/{$this->tender->id}/eligibility");
     $a = latestResults($this->tenant)['Turnover 2m'];
-    $this->post("/tenders/{$this->tender->id}/assessments/{$a->id}/override", ['status' => 'partially_met', 'reason' => 'Parent company guarantee agreed.']);
+    $proof = inCompany($this->tenant, fn () => VaultDocument::where('title', 'Public liability insurance')->sole());
+    $this->post("/tenders/{$this->tender->id}/assessments/{$a->id}/override", ['status' => 'partially_met', 'reason' => 'Parent company guarantee agreed.', 'evidence_id' => $proof->id]);
     $this->post("/tenders/{$this->tender->id}/assessments/{$a->id}/override", ['status' => 'met'])->assertSessionHasErrors('reason');
 
     $events = inCompany($this->tenant, fn () => AuditEvent::orderBy('id')->get());
     expect($events->pluck('action')->all())->toBe(['ran the eligibility check for', 'overrode the result for'])
-        ->and($events[1]->detail)->toBe('Not met → Partially met · “Parent company guarantee agreed.”')
+        ->and($events[1]->detail)->toBe('Not met → Partially met · “Parent company guarantee agreed.” · proof: Public liability insurance')
         ->and($events[1]->tender_id)->toBe($this->tender->id);
+});
+
+it('only takes “met” with proof from the vault, except for background lines', function () {
+    $this->actingAs($this->owner)->post("/tenders/{$this->tender->id}/eligibility");
+    $judgement = latestResults($this->tenant)['Method statement'];
+    $url = "/tenders/{$this->tender->id}/assessments/{$judgement->id}/override";
+
+    // A sentence alone isn't proof.
+    $this->post($url, ['status' => 'met', 'reason' => 'Trust me, we can do this.'])->assertSessionHasErrors('evidence_id');
+    $this->post($url, ['status' => 'partially_met', 'reason' => 'Trust me, partly.'])->assertSessionHasErrors('evidence_id');
+    // A document that isn't in this company's vault doesn't count either.
+    $other = Tenant::factory()->create();
+    $foreign = inCompany($other, fn () => VaultDocument::factory()->create(['title' => 'Someone else’s case study']));
+    $this->post($url, ['status' => 'met', 'reason' => 'Borrowed proof here.', 'evidence_id' => $foreign->id])->assertSessionHasErrors('evidence_id');
+    expect($judgement->fresh()->status->value)->toBe('unknown');
+
+    // Saying it isn't met needs no proof.
+    $this->post($url, ['status' => 'not_met', 'reason' => 'We have no method statement.'])->assertSessionDoesntHaveErrors();
+    expect($judgement->fresh()->status->value)->toBe('not_met');
+
+    // Background lines have nothing to prove.
+    $req = $judgement->requirement;
+    inCompany($this->tenant, fn () => $req->forceFill(['category' => 'informational'])->save());
+    expect($req->fresh()->kind())->toBe('background')
+        ->and($req->fresh()->needsEvidenceFor(AssessmentStatus::Met))->toBeFalse();
+});
+
+it('says how each requirement is proved', function () {
+    $r = latestResultsAfterRun($this);
+    expect($r['Turnover 2m']->requirement->kind())->toBe('document')
+        ->and($r['Method statement']->requirement->kind())->toBe('judgement');
+});
+
+it('lists the vault documents that can be attached as proof', function () {
+    $this->actingAs($this->owner)->get("/tenders/{$this->tender->id}/eligibility")->assertInertia(fn ($page) => $page
+        ->has('vaultDocuments', 3)
+        ->where('vaultDocuments.0.title', 'Case study — Riverside NHS'));
 });
 
 it('shows the page and only lets the latest run be changed', function () {

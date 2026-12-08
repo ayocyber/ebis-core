@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -34,6 +35,9 @@ class EligibilityController extends Controller
             'tender' => $tender->toFrontend(),
             'rows' => $run !== null ? $runner->rows($run) : [],
             'confirmedCount' => $requirements->count(),
+            // What can be attached as proof when a person sets a result.
+            'vaultDocuments' => VaultDocument::current()->orderBy('title')->get(['id', 'title', 'category'])
+                ->map(fn (VaultDocument $d) => ['id' => $d->id, 'title' => $d->title, 'category' => $d->category->value])->values(),
             'run' => $run === null ? null : [
                 'id' => $run->id,
                 'verdict' => $run->verdict,
@@ -65,12 +69,26 @@ class EligibilityController extends Controller
         $data = $request->validate([
             'status' => ['required', Rule::enum(AssessmentStatus::class)],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'evidence_id' => ['nullable', 'uuid'],
         ], ['reason.required' => 'Say why you are changing the result.']);
 
         $a = $this->assessment($tender, $assessment);
+        $status = AssessmentStatus::from($data['status']);
+
+        // Saying it is met needs proof someone can open, not just a sentence.
+        $evidence = isset($data['evidence_id']) ? VaultDocument::current()->find($data['evidence_id']) : null;
+        if (isset($data['evidence_id']) && $evidence === null) {
+            throw ValidationException::withMessages(['evidence_id' => 'That document isn’t in your Evidence vault.']);
+        }
+        if ($evidence === null && $a->requirement->needsEvidenceFor($status)) {
+            throw ValidationException::withMessages([
+                'evidence_id' => 'Attach the proof from your Evidence vault: a case study, contract, reference, policy or certificate.',
+            ]);
+        }
+
         /** @var User $user */
         $user = $request->user();
-        $runner->override($a, AssessmentStatus::from($data['status']), $data['reason'], $user);
+        $runner->override($a, $status, $data['reason'], $user, $evidence);
 
         return back()->with('success', 'Result changed.');
     }

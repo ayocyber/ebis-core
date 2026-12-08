@@ -3,7 +3,7 @@ import { EligibilitySummary, type SummaryShortcut } from '@/components/eligibili
 import { EvidenceDrawer } from '@/components/eligibility/evidence-drawer';
 import { logEvent } from '@/hooks/use-audit';
 import { statusMeta } from '@/lib/ebis';
-import type { AssessmentStatus, EligibilityRow } from '@/types/ebis';
+import type { AssessmentStatus, EligibilityRow, EvidenceOption } from '@/types/ebis';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 interface Props {
@@ -11,7 +11,9 @@ interface Props {
     canEdit: boolean;
     currentUserName: string;
     /** Real tenders: save to the server instead of changing local state. Fresh rows arrive as props. */
-    onOverride?: (row: EligibilityRow, status: AssessmentStatus, reason: string) => void;
+    onOverride?: (row: EligibilityRow, status: AssessmentStatus, reason: string, evidence?: EvidenceOption) => void;
+    /** Vault documents that can be attached as proof when a person sets a result */
+    vaultDocuments: EvidenceOption[];
     onToggleReviewed?: (row: EligibilityRow) => void;
 }
 
@@ -20,7 +22,7 @@ interface Props {
  * Owns filter and selection. Overrides are local on sample tenders and saved
  * through `onOverride` / `onToggleReviewed` on real ones.
  */
-export function EligibilityDashboard({ initialRows, canEdit, currentUserName, onOverride, onToggleReviewed }: Props) {
+export function EligibilityDashboard({ initialRows, canEdit, currentUserName, onOverride, onToggleReviewed, vaultDocuments }: Props) {
     const [rows, setRows] = useState(initialRows);
     // The server sends new rows after a change or a re-run.
     useEffect(() => setRows(initialRows), [initialRows]);
@@ -79,16 +81,16 @@ export function EligibilityDashboard({ initialRows, canEdit, currentUserName, on
     const updateAssessment = (id: string, fn: (row: EligibilityRow) => EligibilityRow) =>
         setRows((prev) => prev.map((r) => (r.requirement.id === id ? fn(r) : r)));
 
-    const handleOverride = (id: string, status: AssessmentStatus, reason: string) => {
+    const handleOverride = (id: string, status: AssessmentStatus, reason: string, evidence?: EvidenceOption) => {
         const row = rows.find((r) => r.requirement.id === id);
-        if (row && onOverride) return onOverride(row, status, reason);
+        if (row && onOverride) return onOverride(row, status, reason, evidence);
         if (row)
             logEvent({
                 category: 'override',
                 action: 'overrode the result for',
                 target: `${row.requirement.code} · ${row.requirement.title}`,
                 tenderId: row.requirement.tenderId,
-                detail: `${statusMeta[row.assessment.status].label} → ${statusMeta[status].label} · “${reason}”`,
+                detail: `${statusMeta[row.assessment.status].label} → ${statusMeta[status].label} · “${reason}”${evidence ? ` · proof: ${evidence.title}` : ''}`,
             });
         updateAssessment(id, (row) => ({
             ...row,
@@ -101,6 +103,7 @@ export function EligibilityDashboard({ initialRows, canEdit, currentUserName, on
                     reason,
                     by: currentUserName,
                     at: new Date().toISOString(),
+                    evidence,
                 },
             },
         }));
@@ -143,6 +146,7 @@ export function EligibilityDashboard({ initialRows, canEdit, currentUserName, on
                 canEdit={canEdit}
                 onOverride={handleOverride}
                 onToggleReviewed={handleToggleReviewed}
+                vaultDocuments={vaultDocuments}
             />
         </div>
     );

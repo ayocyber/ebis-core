@@ -96,19 +96,21 @@ class EligibilityRunner
     }
 
     /** ELG-06: a user sets the status, with a reason. Logged with before → after. */
-    public function override(Assessment $assessment, AssessmentStatus $status, string $reason, User $by): void
+    /** `$evidence` is the vault document the user points to as proof (required for Met unless the line is background). */
+    public function override(Assessment $assessment, AssessmentStatus $status, string $reason, User $by, ?VaultDocument $evidence = null): void
     {
-        DB::transaction(function () use ($assessment, $status, $reason, $by) {
+        DB::transaction(function () use ($assessment, $status, $reason, $by, $evidence) {
             $from = $assessment->status;
             $assessment->forceFill([
                 'status' => $status,
                 'reviewed' => true,
-                'override' => [
+                'override' => array_filter([
                     'previousStatus' => $assessment->override['previousStatus'] ?? $from->value,
                     'reason' => $reason,
                     'by' => $by->name,
                     'at' => now()->toIso8601ZuluString(),
-                ],
+                    'evidence' => $evidence === null ? null : ['id' => $evidence->id, 'title' => $evidence->title, 'category' => $evidence->category->value],
+                ], fn ($v) => $v !== null),
             ])->save();
 
             $req = $assessment->requirement;
@@ -123,7 +125,7 @@ class EligibilityRunner
                 AuditCategory::Override,
                 'overrode the result for',
                 "{$req->code} · {$req->title}",
-                "{$from->label()} → {$status->label()} · “{$reason}”",
+                "{$from->label()} → {$status->label()} · “{$reason}”".($evidence !== null ? " · proof: {$evidence->title}" : ''),
                 $assessment,
                 $by,
                 $tender->id,
@@ -143,7 +145,7 @@ class EligibilityRunner
      */
     public function rows(EligibilityRun $run): array
     {
-        $assessments = $run->assessments()->with('requirement.document')->get();
+        $assessments = $run->assessments()->with(['requirement.document', 'requirement.editor'])->get();
         $gaps = Gap::where('tender_id', $run->tender_id)->get()->keyBy('requirement_id');
 
         return array_values($assessments->map(fn (Assessment $a) => array_filter([
@@ -195,8 +197,9 @@ class EligibilityRunner
             return;
         }
 
-        // A gap the check closed itself reopens when the requirement fails again.
-        $reopen = $gap->status === 'closed' && $gap->status_changed_by === null;
+        // A gap the check closed itself reopens when the requirement fails again, and so does a
+        // pass/fail gap someone closed without proving the requirement.
+        $reopen = $gap->status === 'closed' && ($gap->status_changed_by === null || $req->category === RequirementCategory::Mandatory);
         $gap->fill($attributes + ($reopen ? ['status' => 'open', 'status_changed_at' => now()] : []))->save();
     }
 

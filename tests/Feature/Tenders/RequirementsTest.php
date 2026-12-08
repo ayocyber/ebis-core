@@ -111,13 +111,13 @@ it('versions edits, gives a new code when the type changes, and never reuses cod
     $this->post("/tenders/{$this->tender->id}/requirements", requirementInput());
     $req = asCompany($this->tenant, fn () => Requirement::confirmed()->sole());
 
-    $this->patch("/tenders/{$this->tender->id}/requirements/{$req->id}", requirementInput(['title' => 'ISO 9001:2015', 'category' => 'scored', 'weight' => 10]))
+    $this->patch("/tenders/{$this->tender->id}/requirements/{$req->id}", requirementInput(['title' => 'ISO 9001:2015', 'category' => 'scored', 'weight' => 10, 'reason' => 'It is marked, not pass or fail.']))
         ->assertSessionHas('success');
 
     $req->refresh();
     expect($req->version)->toBe(2)->and($req->code)->toBe('S-01')->and($req->weight)->toBe(10);
     $edit = asCompany($this->tenant, fn () => AuditEvent::where('action', 'edited requirement')->sole());
-    expect($edit->detail)->toBe('“ISO 9001” → “ISO 9001:2015”');
+    expect($edit->detail)->toBe('“ISO 9001” → “ISO 9001:2015” · “It is marked, not pass or fail.”');
 
     $this->delete("/tenders/{$this->tender->id}/requirements/{$req->id}")->assertSessionHas('success', 'S-01 removed.');
     $this->post("/tenders/{$this->tender->id}/requirements", requirementInput(['category' => 'scored']))->assertSessionHas('success', 'S-02 added.');
@@ -167,6 +167,25 @@ it('back-fills suggestions for documents read before suggestions existed, once',
     $this->artisan('tenders:suggest-requirements')->expectsOutput('0 requirement suggestions added.')->assertSuccessful();
 
     expect(asCompany($this->tenant, fn () => Requirement::suggested()->count()))->toBe(5);
+});
+
+it('marks lines about the buyer’s own duties as background, not something the bidder must prove', function () {
+    $found = (new RequirementFinder)->find(
+        '1. Description The SEND Code of Practice, January 2015 states that local authorities must arrange for children with SEN to be provided with information and advice. '
+        .'2. In carrying out their duties under the Children and Families Act 2014, local authorities must have regard to the views of parents. '
+        .'3. This must include advice on the take-up and management of Personal Budgets. '
+        .'4. The Council will require that the successful provider must hold Cyber Essentials. '
+        .'5. Local authorities must receive a pass/fail declaration from every tenderer.'
+    );
+    $by = collect($found)->keyBy('section');
+
+    expect($by['1']->category->value)->toBe('informational')
+        ->and($by['2']->category->value)->toBe('informational')
+        // About the service the bidder delivers, so still theirs to meet.
+        ->and($by['3']->category->value)->toBe('mandatory')
+        // Names the bidder.
+        ->and($by['4']->category->value)->toBe('mandatory')
+        ->and($by['5']->category->value)->toBe('mandatory');
 });
 
 it('keeps dates inside a sentence, ends criteria at the next heading, and reads scored weights', function () {

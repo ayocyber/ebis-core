@@ -1,10 +1,11 @@
-import { CategoryBadge, Kbd, MethodBadge, SeverityBadge, StaleBadge, StatusBadge } from '@/components/ebis/badges';
+import { CategoryBadge, Kbd, KindBadge, MethodBadge, SeverityBadge, StaleBadge, StatusBadge } from '@/components/ebis/badges';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { daysUntil, factSourceLabels, formatDate, statusMeta, statusOrder, topicLabels } from '@/lib/ebis';
+import { categoryMeta, daysUntil, factSourceLabels, formatDate, statusMeta, statusOrder, topicLabels } from '@/lib/ebis';
+import { needsEvidence, requirementKind } from '@/lib/requirement-kind';
 import { cn } from '@/lib/utils';
-import type { AssessmentStatus, EligibilityRow, ProfileFact } from '@/types/ebis';
+import type { AssessmentStatus, EligibilityRow, EvidenceOption, ProfileFact } from '@/types/ebis';
 import {
     BadgeCheck,
     CalendarClock,
@@ -31,11 +32,13 @@ interface Props {
     onPrev: () => void;
     onNext: () => void;
     canEdit: boolean;
-    onOverride: (requirementId: string, status: AssessmentStatus, reason: string) => void;
+    onOverride: (requirementId: string, status: AssessmentStatus, reason: string, evidence?: EvidenceOption) => void;
+    /** Vault documents that can be attached as proof when setting a result */
+    vaultDocuments: EvidenceOption[];
     onToggleReviewed: (requirementId: string) => void;
 }
 
-export function EvidenceDrawer({ row, open, onOpenChange, position, onPrev, onNext, canEdit, onOverride, onToggleReviewed }: Props) {
+export function EvidenceDrawer({ row, open, onOpenChange, position, onPrev, onNext, canEdit, onOverride, onToggleReviewed, vaultDocuments }: Props) {
     // ↑/↓ or K/J step through requirements while the drawer is open.
     useEffect(() => {
         if (!open) return;
@@ -71,6 +74,7 @@ export function EvidenceDrawer({ row, open, onOpenChange, position, onPrev, onNe
                         canEdit={canEdit}
                         onOverride={onOverride}
                         onToggleReviewed={onToggleReviewed}
+                        vaultDocuments={vaultDocuments}
                     />
                 ) : (
                     <SheetTitle className="sr-only">Evidence</SheetTitle>
@@ -88,6 +92,7 @@ function DrawerBody({
     canEdit,
     onOverride,
     onToggleReviewed,
+    vaultDocuments,
 }: Omit<Props, 'open' | 'onOpenChange' | 'row'> & { row: EligibilityRow }) {
     const { requirement: r, assessment: a, gap } = row;
     const ev = a.evidence;
@@ -99,6 +104,7 @@ function DrawerBody({
                 <div className="flex items-center gap-2 pr-8">
                     <span className="text-muted-foreground font-mono text-xs font-medium">{r.code}</span>
                     <CategoryBadge category={r.category} />
+                    <KindBadge kind={requirementKind(r, a.method)} />
                     <span className="text-muted-foreground truncate text-xs">{topicLabels[r.topic]}</span>
                     {r.weight ? <span className="text-muted-foreground text-xs tabular-nums">· {r.weight} pts</span> : null}
                 </div>
@@ -130,6 +136,19 @@ function DrawerBody({
                     </div>
                 </div>
 
+                {r.humanEdit && (
+                    <div className="animate-fade-up flex gap-3 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm dark:border-amber-400/20 dark:bg-amber-500/10">
+                        <PencilLine className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                        <div>
+                            <p>
+                                <span className="font-medium">{r.humanEdit.by}</span> changed how this requirement was read
+                                {r.humanEdit.was && <> (it was read as {categoryMeta[r.humanEdit.was.category].label})</>}.
+                            </p>
+                            <p className="text-muted-foreground mt-0.5">“{r.humanEdit.reason}”</p>
+                        </div>
+                    </div>
+                )}
+
                 {a.override && (
                     <div className="animate-fade-up flex gap-3 rounded-lg border border-dashed p-3 text-sm">
                         <History className="text-muted-foreground mt-0.5 size-4 shrink-0" />
@@ -139,6 +158,18 @@ function DrawerBody({
                                 <span className="font-medium">{statusMeta[a.override.previousStatus].label}</span>
                             </p>
                             <p className="text-muted-foreground mt-0.5">“{a.override.reason}”</p>
+                            {a.override.evidence ? (
+                                <p className="mt-1.5 flex items-center gap-1.5 text-xs">
+                                    <FileText className="text-primary size-3.5" /> Proof:{' '}
+                                    <span className="font-medium">{a.override.evidence.title}</span>
+                                </p>
+                            ) : (
+                                needsEvidence(r, a.status) && (
+                                    <p className="text-status-partial mt-1.5 text-xs">
+                                        No proof attached. Change the status again and attach a document.
+                                    </p>
+                                )
+                            )}
                         </div>
                     </div>
                 )}
@@ -201,7 +232,14 @@ function DrawerBody({
                     </Section>
                 )}
 
-                {canEdit && <OverridePanel current={a.status} onSave={(status, reason) => onOverride(r.id, status, reason)} />}
+                {canEdit && (
+                    <OverridePanel
+                        current={a.status}
+                        proofNeeded={(s) => needsEvidence(r, s)}
+                        vaultDocuments={vaultDocuments}
+                        onSave={(status, reason, evidence) => onOverride(r.id, status, reason, evidence)}
+                    />
+                )}
             </div>
 
             {/* Footer */}
@@ -372,11 +410,25 @@ function FactCard({ fact }: { fact: ProfileFact }) {
     );
 }
 
-function OverridePanel({ current, onSave }: { current: AssessmentStatus; onSave: (s: AssessmentStatus, reason: string) => void }) {
+function OverridePanel({
+    current,
+    proofNeeded,
+    vaultDocuments,
+    onSave,
+}: {
+    current: AssessmentStatus;
+    /** Whether this status needs a vault document as proof */
+    proofNeeded: (s: AssessmentStatus) => boolean;
+    vaultDocuments: EvidenceOption[];
+    onSave: (s: AssessmentStatus, reason: string, evidence?: EvidenceOption) => void;
+}) {
     const [editing, setEditing] = useState(false);
     const [status, setStatus] = useState<AssessmentStatus>(current);
     const [reason, setReason] = useState('');
-    const valid = status !== current && reason.trim().length >= 10;
+    const [evidenceId, setEvidenceId] = useState('');
+    const needsProof = proofNeeded(status);
+    const evidence = vaultDocuments.find((d) => d.id === evidenceId);
+    const valid = status !== current && reason.trim().length >= 10 && (!needsProof || evidence !== undefined);
 
     if (!editing) {
         return (
@@ -425,13 +477,46 @@ function OverridePanel({ current, onSave }: { current: AssessmentStatus; onSave:
                     className="border-input bg-background placeholder:text-muted-foreground focus-visible:ring-ring/40 w-full resize-none rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-2"
                 />
             </label>
+            {needsProof && (
+                <div className="mt-3 space-y-1.5">
+                    <label htmlFor="override-proof" className="flex items-center gap-1.5 text-xs font-medium">
+                        <FileText className="size-3.5" /> Proof from your Evidence vault
+                    </label>
+                    {vaultDocuments.length ? (
+                        <select
+                            id="override-proof"
+                            value={evidenceId}
+                            onChange={(e) => setEvidenceId(e.target.value)}
+                            className="border-input bg-background focus-visible:ring-ring/40 w-full rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-2"
+                        >
+                            <option value="">Choose the document that shows this…</option>
+                            {vaultDocuments.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                    {d.title}
+                                </option>
+                            ))}
+                        </select>
+                    ) : (
+                        <p className="bg-muted/50 rounded-md border px-3 py-2 text-xs">
+                            Your Evidence vault is empty. Upload the case study, contract, reference or policy that shows this first,{' '}
+                            <a href={route('vault.index')} className="text-primary font-medium hover:underline">
+                                in the Evidence vault
+                            </a>
+                            .
+                        </p>
+                    )}
+                    <p className="text-muted-foreground text-[11px]">Saying it’s met needs proof a reviewer can open, not just a sentence.</p>
+                </div>
+            )}
             <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-muted-foreground text-[11px]">
                     {status === current
                         ? 'Pick a different status'
                         : reason.trim().length < 10
                           ? 'Add a short reason (10+ characters)'
-                          : 'Ready to save'}
+                          : needsProof && !evidence
+                            ? 'Attach the proof'
+                            : 'Ready to save'}
                 </span>
                 <div className="flex gap-2">
                     <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
@@ -441,9 +526,10 @@ function OverridePanel({ current, onSave }: { current: AssessmentStatus; onSave:
                         size="sm"
                         disabled={!valid}
                         onClick={() => {
-                            onSave(status, reason.trim());
+                            onSave(status, reason.trim(), needsProof ? evidence : undefined);
                             setEditing(false);
                             setReason('');
+                            setEvidenceId('');
                         }}
                     >
                         Save change

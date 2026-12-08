@@ -1,5 +1,6 @@
 import { TenderHeader } from '@/components/ebis/tender-header';
 import { TenderNotFound } from '@/components/ebis/tender-not-found';
+import { EligibilityTabs } from '@/components/eligibility/eligibility-tabs';
 import { GapCard } from '@/components/gaps/gap-card';
 import { GapTimeline } from '@/components/gaps/gap-timeline';
 import { Button } from '@/components/ui/button';
@@ -60,7 +61,7 @@ export default function TenderGaps({ tenderId }: { tenderId: string }) {
     return <GapsScreen tender={tender} rows={rows} onStatusChange={(r, s) => setGapStatus(r.gap!.id, s)} uploadTargetFor={uploadTargetFor} />;
 }
 
-/** Stage 5 (GAP-01…05): the gap plan, its timeline and progress. */
+/** The "Gaps to fix" tab of the Eligibility & gaps step (GAP-01…05): the gap plan, its timeline and progress. */
 export function GapsScreen({
     tender,
     rows,
@@ -106,10 +107,10 @@ export function GapsScreen({
             breadcrumbs={[
                 { title: 'Tenders', href: '/tenders' },
                 { title: tender.reference || tender.title, href: `/tenders/${tender.id}/eligibility` },
-                { title: 'Gap analysis', href: `/tenders/${tender.id}/gaps` },
+                { title: 'Eligibility & gaps', href: `/tenders/${tender.id}/gaps` },
             ]}
         >
-            <Head title={`Gap analysis · ${tender.reference || tender.title}`} />
+            <Head title={`Eligibility & gaps · ${tender.reference || tender.title}`} />
 
             <div className="flex w-full flex-1 flex-col gap-6 p-4 sm:p-6 lg:px-8">
                 <TenderHeader
@@ -118,8 +119,8 @@ export function GapsScreen({
                     actions={
                         <>
                             <Button variant="outline" size="sm" asChild>
-                                <Link href={route('tenders.eligibility', tender.id)}>
-                                    <ArrowLeft className="size-4" /> Eligibility
+                                <Link href={route('tenders.requirements', tender.id)}>
+                                    <ArrowLeft className="size-4" /> Requirements
                                 </Link>
                             </Button>
                             <Button size="sm" asChild>
@@ -130,6 +131,8 @@ export function GapsScreen({
                         </>
                     }
                 />
+
+                <EligibilityTabs tenderId={tender.id} active="gaps" gapCount={stats.total - stats.closed} />
 
                 {notice}
 

@@ -345,8 +345,7 @@ function NextStep({ tender, counts }: { tender: Tender; counts: { confirmed: num
 function StageLinks({ tender }: { tender: Tender }) {
     const at = stageIndex(tender.stage);
     const links: { stage: TenderStage; label: string; route: string }[] = [
-        { stage: 'eligibility', label: 'Eligibility check', route: 'tenders.eligibility' },
-        { stage: 'eligibility', label: 'Gap plan', route: 'tenders.gaps' },
+        { stage: 'eligibility', label: 'Eligibility & gaps', route: 'tenders.eligibility' },
         { stage: 'eligibility', label: 'Go / No-Go', route: 'tenders.decision' },
         { stage: 'compliance', label: 'Compliance matrix', route: 'tenders.compliance' },
         { stage: 'compliance', label: 'Write the bid', route: 'tenders.bid' },
