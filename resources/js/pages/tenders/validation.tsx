@@ -25,6 +25,7 @@ import {
     CheckCircle2,
     CircleCheck,
     Download,
+    ExternalLink,
     FileArchive,
     FileCheck2,
     FileSpreadsheet,
@@ -170,6 +171,7 @@ export function ValidationScreen({
                         by={signedOff.by}
                         at={signedOff.at}
                         buyer={tender.buyer.name}
+                        portalUrl={tender.portalUrl}
                         deadline={tender.deadline}
                         canUndo={isOwner(role)}
                         onUndo={onUndoSignOff}
@@ -473,8 +475,11 @@ function SignedOffState({
     canUndo,
     onUndo,
     packHref,
+    portalUrl,
 }: {
     packHref?: string;
+    /** The buyer's e-tendering portal, where the bid is submitted */
+    portalUrl?: string | null;
     by: string;
     at: string;
     buyer: string;
@@ -508,8 +513,23 @@ function SignedOffState({
                         <span className="bg-primary text-primary-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold">
                             2
                         </span>
-                        Upload it to {buyer}’s e-tendering portal before{' '}
-                        {formatDate(deadline, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+                        <span>
+                            Upload it to{' '}
+                            {portalUrl ? (
+                                <a
+                                    href={portalUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-primary font-medium underline underline-offset-2"
+                                >
+                                    {buyer}’s e-tendering portal
+                                </a>
+                            ) : (
+                                <>{buyer}’s e-tendering portal</>
+                            )}{' '}
+                            before {formatDate(deadline, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+                            {!portalUrl && ' The link is in the tender pack’s instructions.'}
+                        </span>
                     </li>
                     <li className="flex gap-3">
                         <span className="bg-primary text-primary-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold">
@@ -529,6 +549,13 @@ function SignedOffState({
                     ) : (
                         <Button className="h-11 rounded-full px-6" disabled title="Sample tenders have no files to download">
                             <Download className="size-4" /> Download submission pack
+                        </Button>
+                    )}
+                    {portalUrl && (
+                        <Button asChild variant="outline" className="h-11 rounded-full px-6">
+                            <a href={portalUrl} target="_blank" rel="noreferrer">
+                                <ExternalLink className="size-4" /> Submit on the buyer’s portal
+                            </a>
                         </Button>
                     )}
                     <Button asChild variant="outline" className="h-11 rounded-full px-6">
