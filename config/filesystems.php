@@ -63,6 +63,8 @@ return [
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
             'throw' => false,
+            // Log why a write failed (wrong key, missing bucket, paused Supabase project).
+            'report' => true,
         ],
 
     ],

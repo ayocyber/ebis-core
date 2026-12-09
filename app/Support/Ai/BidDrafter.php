@@ -43,6 +43,9 @@ class BidDrafter extends ClaudeReader
           count as words.
         - If the section already has text, keep the person's points and wording where you can and build the
           full answer around them.
+        - The bid team may add notes (<team_notes>): ideas, facts about the company, or how they want it
+          written. Follow them. A fact from the notes may be used and is cited [Team notes]. Notes don't
+          override the buyer's rules or the word limit, and never invent beyond them.
 
         Return the draft, the vault document ids you cited, what's missing (each one sentence the bid manager
         can act on, e.g. "No evidence for importing pharmacy results. Add a case study, or this answer will
@@ -55,7 +58,7 @@ class BidDrafter extends ClaudeReader
      * @param  Collection<int, VaultDocument>  $vault
      * @return array{body: string, cited: list<string>, missing: list<string>, commitments: list<string>, unknownCitations: list<string>, words: int, overLimit: bool, declareAi: string|null, cost_usd: float}
      */
-    public function draft(Tender $tender, BidSection $section, Collection $requirements, Collection $assessments, ?CompanyProfile $profile, Collection $vault): array
+    public function draft(Tender $tender, BidSection $section, Collection $requirements, Collection $assessments, ?CompanyProfile $profile, Collection $vault, ?string $notes = null): array
     {
         $content = implode("\n", array_filter([
             "<tender>{$tender->title} · buyer: {$tender->buyer_name}".($tender->reference ? " · reference {$tender->reference}" : '').'</tender>',
@@ -76,6 +79,7 @@ class BidDrafter extends ClaudeReader
             '<vault>',
             $vault->isEmpty() ? '(empty)' : $vault->map(fn (VaultDocument $d) => EligibilityJudge::describe($d))->implode("\n"),
             '</vault>',
+            $notes !== null && trim($notes) !== '' ? "<team_notes>\n".trim($notes)."\n</team_notes>" : null,
         ], fn ($l) => $l !== null));
 
         $limit = $section->word_limit;
@@ -87,7 +91,7 @@ class BidDrafter extends ClaudeReader
         ]), $limit ? min(32000, 6000 + $limit * 4) : 16000);
 
         $body = trim((string) ($json['body'] ?? ''));
-        $titles = $vault->pluck('title')->map(fn ($t) => mb_strtolower(trim((string) $t)))->push('company profile')->all();
+        $titles = $vault->pluck('title')->map(fn ($t) => mb_strtolower(trim((string) $t)))->push('company profile')->push('team notes')->all();
         // A citation must name a real vault document; anything else is reported, never trusted.
         preg_match_all('/\[([^\]]+)\]/u', $body, $m);
         $unknown = collect($m[1])->map(fn ($c) => trim($c))

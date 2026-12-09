@@ -2,6 +2,7 @@ import { StatusBadge } from '@/components/ebis/badges';
 import { TenderHeader } from '@/components/ebis/tender-header';
 import { TenderNotFound } from '@/components/ebis/tender-not-found';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { draftFor } from '@/data/mock-bid';
@@ -79,7 +80,7 @@ export function BidScreen({
     /** Sample tenders: plays a canned draft */
     draftFor?: (section: BidSection) => string;
     /** Real tenders: Claude drafts on the server (job 6). Resolves to an error message, or null. Without either, drafting is "coming soon". */
-    draftWithAi?: (sectionId: string) => Promise<string | null>;
+    draftWithAi?: (sectionId: string, notes?: string) => Promise<string | null>;
     onAddSection?: (title: string) => void;
 }) {
     const { role, auth } = usePage<SharedData>().props;
@@ -125,6 +126,17 @@ export function BidScreen({
         });
     });
     useEffect(() => () => voice.stop(), [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Before drafting, ProcurPilot asks for the team's ideas (typed or spoken). Kept per section for a redraft.
+    const [asking, setAsking] = useState(false);
+    const [notes, setNotes] = useState<Record<string, string>>({});
+    const notesVoice = useDictation((text) => {
+        if (!section || !text) return;
+        setNotes((all) => {
+            const now = all[section.id] ?? '';
+            return { ...all, [section.id]: now + (now === '' || /\s$/.test(now) ? '' : ' ') + text };
+        });
+    });
     const reqs = useMemo(() => rows.filter((r) => section?.requirementIds.includes(r.requirement.id)), [rows, section]);
     const facts = useMemo(() => {
         const map = new Map<string, ProfileFact>();
@@ -203,11 +215,13 @@ export function BidScreen({
         }, 30);
     };
 
-    const runAiDraft = () => {
+    const runAiDraft = (withNotes?: string) => {
         if (!draftWithAi || aiBusy) return;
+        setAsking(false);
+        notesVoice.stop();
         setAiBusy(true);
         setAiError(null);
-        void draftWithAi(section.id).then((error) => {
+        void draftWithAi(section.id, withNotes).then((error) => {
             setAiBusy(false);
             setAiError(error);
             if (!error) setPanel('checks');
@@ -422,7 +436,7 @@ export function BidScreen({
                                     <Button
                                         size="sm"
                                         variant="ghost"
-                                        onClick={runAiDraft}
+                                        onClick={() => setAsking(true)}
                                         disabled={!editable || aiBusy}
                                         className="text-primary"
                                         title="Claude writes a first draft from the requirements and your evidence. What's there now is kept as a version."
@@ -569,7 +583,7 @@ export function BidScreen({
                                 <div className="pointer-events-none absolute inset-x-0 bottom-10 flex justify-center">
                                     <Button
                                         size="sm"
-                                        onClick={runAiDraft}
+                                        onClick={() => setAsking(true)}
                                         className="pointer-events-auto rounded-full shadow-[0_10px_28px_-12px_var(--glow)]"
                                     >
                                         <Sparkles className="size-4" /> Draft this section with ProcurPilot
@@ -728,6 +742,74 @@ export function BidScreen({
                     </aside>
                 </div>
             </div>
+            <Dialog
+                open={asking}
+                onOpenChange={(o) => {
+                    if (!o) notesVoice.stop();
+                    setAsking(o);
+                }}
+            >
+                <DialogContent className="sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Sparkles className="text-primary size-4" /> Anything to tell ProcurPilot first?
+                        </DialogTitle>
+                        <DialogDescription>
+                            Optional. Your ideas for “{section.title}”: points to make, a contract to mention, facts about the team, the tone you
+                            want. Type or speak. ProcurPilot uses them with your evidence and cites them as [Team notes].
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2">
+                        <textarea
+                            value={notes[section.id] ?? ''}
+                            onChange={(e) => setNotes((all) => ({ ...all, [section.id]: e.target.value }))}
+                            rows={5}
+                            maxLength={4000}
+                            placeholder="e.g. Mention our 3-year repairs contract with Newport City Homes. We have 12 multi-trade operatives and a 24/7 call centre. Keep it plain and practical."
+                            className="border-input bg-background placeholder:text-muted-foreground/70 focus-visible:ring-ring/40 w-full resize-none rounded-lg border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-2"
+                        />
+                        {notesVoice.supported && (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={notesVoice.listening ? 'destructive' : 'outline'}
+                                    onClick={() => (notesVoice.listening ? notesVoice.stop() : notesVoice.start())}
+                                >
+                                    {notesVoice.listening ? (
+                                        <>
+                                            <Square className="size-3.5 fill-current" /> Stop
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Mic className="size-4" /> Speak your ideas
+                                        </>
+                                    )}
+                                </Button>
+                                {notesVoice.listening && (
+                                    <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+                                        <span className="size-2 shrink-0 animate-pulse rounded-full bg-red-500" />
+                                        <span className="truncate">{notesVoice.hearing ? `“${notesVoice.hearing}”` : 'Listening…'}</span>
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                        {notesVoice.error && (
+                            <p role="alert" className="text-status-not-met text-xs">
+                                {notesVoice.error}
+                            </p>
+                        )}
+                    </div>
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button variant="outline" onClick={() => runAiDraft()}>
+                            Skip, just draft
+                        </Button>
+                        <Button onClick={() => runAiDraft(notes[section.id])} disabled={!(notes[section.id] ?? '').trim()}>
+                            <Sparkles className="size-4" /> Draft with my ideas
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </AppLayout>
     );
 }

@@ -53,7 +53,7 @@ function useServerBid(
     rows: EligibilityRow[],
     initialSections: BidSection[],
     initialVersions: Versions,
-): BidWorkspaceApi & { saveFailed: boolean; draftWithAi: (id: string) => Promise<string | null> } {
+): BidWorkspaceApi & { saveFailed: boolean; draftWithAi: (id: string, notes?: string) => Promise<string | null> } {
     const [sections, setSections] = useState(initialSections);
     const [versions, setVersions] = useState(initialVersions);
     const [saveFailed, setSaveFailed] = useState(false);
@@ -125,9 +125,13 @@ function useServerBid(
     };
 
     // Job 6: save what's typed first, then Claude drafts; what was there stays as a version.
-    const draftWithAi = (id: string) =>
+    const draftWithAi = (id: string, notes?: string) =>
         flush(id)
-            .then(() => sendJson<{ section: BidSection; versions: SectionVersion[] }>('POST', route('tenders.sections.draft', [tender.id, id])))
+            .then(() =>
+                sendJson<{ section: BidSection; versions: SectionVersion[] }>('POST', route('tenders.sections.draft', [tender.id, id]), {
+                    notes: notes?.trim() || null,
+                }),
+            )
             .then(({ section, versions: list }) => {
                 setSections((all) => all.map((s) => (s.id === id ? section : s)));
                 setVersions((v) => ({ ...v, [id]: list }));

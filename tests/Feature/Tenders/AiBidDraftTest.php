@@ -189,3 +189,16 @@ it('names the lots chosen with Help me choose', function () {
 
     expect($this->drafter->sent[0])->toContain('<bidding_for>Lot 1 (General Repairs)</bidding_for>');
 });
+
+it('passes the team’s ideas to ProcurPilot, and accepts [Team notes] as a citation', function () {
+    $section = planSection();
+    $this->drafter->answer = ['body' => 'We run a 24/7 call centre [Team notes].'];
+
+    $this->postJson('/tenders/'.$this->tender->id.'/sections/'.$section->id.'/draft', ['notes' => 'We run a 24/7 call centre.'])->assertOk();
+
+    expect($this->drafter->sent[0])->toContain("<team_notes>\nWe run a 24/7 call centre.\n</team_notes>")
+        ->and($section->fresh()->ai_draft['unknownCitations'])->toBe([]);
+
+    draftPlan()->assertOk();
+    expect($this->drafter->sent[1])->not->toContain('<team_notes>');
+});

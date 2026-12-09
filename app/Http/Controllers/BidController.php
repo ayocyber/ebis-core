@@ -138,6 +138,7 @@ class BidController extends Controller
             return response()->json(['message' => 'Drafting is switched off.'], 503);
         }
 
+        $notes = $request->validate(['notes' => ['nullable', 'string', 'max:4000']])['notes'] ?? null;
         $tender = Tender::findOrFail($section->tender_id);
         $requirements = Requirement::confirmed()->whereIn('id', $section->requirement_ids)->orderBy('code')->get();
         $assessments = $runner->latestRun($tender)?->assessments->keyBy('requirement_id') ?? collect();
@@ -145,7 +146,7 @@ class BidController extends Controller
         $user = $request->user();
 
         try {
-            $d = $drafter->draft($tender, $section, $requirements, $assessments, CompanyProfile::first(), VaultDocument::current()->get());
+            $d = $drafter->draft($tender, $section, $requirements, $assessments, CompanyProfile::first(), VaultDocument::current()->get(), $notes);
         } catch (Throwable $e) {
             report($e);
 

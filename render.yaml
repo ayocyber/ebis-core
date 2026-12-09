@@ -79,6 +79,13 @@ services:
       - key: DEMO_PASSWORD
         sync: false
 
+      # ProcurPilot AI (Claude): reading documents, eligibility, Help me choose, drafting.
+      # Key from console.anthropic.com → API keys. Without it the app uses the keyword rules only.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: AI_ENABLED
+        value: "true"
+
       # Companies House register check (free key: developer.company-information.service.gov.uk).
       # Leave empty to switch the check off.
       - key: COMPANIES_HOUSE_API_KEY
