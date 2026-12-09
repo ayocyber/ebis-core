@@ -150,11 +150,14 @@ export default function TenderShow({ tender, requirementCounts }: { tender: Tend
                                             <p className="font-medium">
                                                 {requirementCounts.confirmed + requirementCounts.suggested === 0
                                                     ? 'No requirements found yet: the buyer hasn’t made them public'
-                                                    : 'Only the published notice has been read'}
+                                                    : `Only the published notice has been read: ${requirementCounts.confirmed + requirementCounts.suggested} requirement${requirementCounts.confirmed + requirementCounts.suggested === 1 ? '' : 's'} found so far`}
                                             </p>
                                             <p className="text-muted-foreground mt-1 text-xs">
-                                                The notice on {tender.source.feed} is a short advert. The real requirements (turnover, insurance,
-                                                certificates, the questions you’ll be scored on) are in the tender pack on the buyer’s portal.
+                                                {requirementCounts.confirmed + requirementCounts.suggested === 0
+                                                    ? `The notice on ${tender.source.feed} is a short advert.`
+                                                    : `They come from the short advert on ${tender.source.feed}, so they’re real but only part of the list.`}{' '}
+                                                The full requirements (turnover, insurance, certificates, the questions you’ll be scored on) are in
+                                                the tender pack on the buyer’s portal, usually many more.
                                             </p>
                                             <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs">
                                                 <li>Open the buyer’s portal and register as a supplier (it’s free).</li>
