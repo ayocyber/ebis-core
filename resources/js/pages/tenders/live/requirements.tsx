@@ -44,6 +44,8 @@ const order: RequirementCategory[] = ['mandatory', 'scored', 'informational'];
 type Triage = {
     lots: { key: string; name: string }[];
     recommended: { key: string; reason: string }[];
+    /** Set when no lot suits the company: why */
+    noFit: string | null;
     items: Record<string, { lot: string | null; duplicate_of: string | null; is_requirement: boolean; reason: string }>;
     at: string;
 };
@@ -737,6 +739,23 @@ function HelpMeChoose({
 
             {triage && (
                 <div className="mt-4 space-y-4">
+                    {triage.recommended.length === 0 && (
+                        <div
+                            role="alert"
+                            className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100"
+                        >
+                            <p className="font-medium">
+                                {triage.lots.length > 0
+                                    ? 'No lot looks like a good fit for your company'
+                                    : 'This tender doesn’t look like a good fit for your company'}
+                            </p>
+                            <p className="mt-0.5 text-xs">
+                                {triage.noFit ??
+                                    'ProcurPilot didn’t find anything in your profile or evidence that matches what this tender asks for.'}{' '}
+                                You can still tick a lot if you know better, or skip this tender.
+                            </p>
+                        </div>
+                    )}
                     {triage.lots.length > 0 ? (
                         <div>
                             <p className="text-sm font-medium">Which lots are you bidding for?</p>
@@ -768,11 +787,6 @@ function HelpMeChoose({
                                     );
                                 })}
                             </ul>
-                            {triage.recommended.length === 0 && (
-                                <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">
-                                    ProcurPilot didn’t find a lot that clearly suits your company. Tick the ones you’re bidding for.
-                                </p>
-                            )}
                         </div>
                     ) : (
                         <p className="text-muted-foreground text-sm">This tender isn’t split into lots.</p>

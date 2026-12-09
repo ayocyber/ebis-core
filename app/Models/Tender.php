@@ -26,7 +26,8 @@ use Illuminate\Support\Str;
  * @property string $title
  * @property string|null $reference
  * @property string|null $summary
- * @property array{lots: list<array{key: string, name: string}>, recommended: list<array{key: string, reason: string}>, items: array<string, array{lot: string|null, duplicate_of: string|null, is_requirement: bool, reason: string}>, cost_usd: float, at: string, chosen?: list<string>}|null $ai_triage
+ * @property array{verdict: 'good'|'possible'|'poor', reason: string, lots: list<string>, gaps: list<string>, cost_usd: float, at: string}|null $ai_fit
+ * @property array{lots: list<array{key: string, name: string}>, recommended: list<array{key: string, reason: string}>, noFit?: string|null, items: array<string, array{lot: string|null, duplicate_of: string|null, is_requirement: bool, reason: string}>, cost_usd: float, at: string, chosen?: list<string>}|null $ai_triage
  * @property string $buyer_name
  * @property BuyerType $buyer_type
  * @property string|null $buyer_location
@@ -54,7 +55,7 @@ class Tender extends Model
     protected $fillable = [
         'title', 'reference', 'summary', 'buyer_name', 'buyer_type', 'buyer_location', 'sector',
         'published_at', 'clarification_deadline', 'deadline', 'estimated_value', 'currency', 'lots',
-        'stage', 'version', 'created_by', 'signed_off_at', 'signed_off_by', 'source_url', 'portal_url', 'ai_triage',
+        'stage', 'version', 'created_by', 'signed_off_at', 'signed_off_by', 'source_url', 'portal_url', 'ai_triage', 'ai_fit',
     ];
 
     protected function casts(): array
@@ -70,6 +71,7 @@ class Tender extends Model
             'version' => 'integer',
             'signed_off_at' => 'datetime',
             'ai_triage' => 'array',
+            'ai_fit' => 'array',
         ];
     }
 

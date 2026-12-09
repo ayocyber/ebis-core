@@ -6,13 +6,17 @@ use App\Enums\AuditCategory;
 use App\Enums\ExtractionStatus;
 use App\Enums\TenderStage;
 use App\Http\Requests\Tenders\StoreTenderRequest;
+use App\Models\CompanyProfile;
 use App\Models\Requirement;
 use App\Models\Tender;
 use App\Models\TenderDocument;
 use App\Models\User;
+use App\Models\VaultDocument;
+use App\Support\Ai\TenderFit;
 use App\Support\AuditLog;
 use App\Support\Tenders\DuplicateTender;
 use App\Support\Tenders\TenderIntake;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +25,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * Stage 1, Ingest (ING-*). Ids, not route-model binding: binding runs before the
@@ -77,7 +82,41 @@ class TenderController extends Controller
                 'confirmed' => $requirements->whereNotNull('confirmed_at')->count(),
                 'suggested' => $requirements->whereNull('confirmed_at')->count(),
             ],
+            'fit' => self::fitProps($tender),
+            'canCheckFit' => app(TenderFit::class)->enabled() ? true : null,
         ]);
+    }
+
+    /**
+     * "Is this tender for us?": ProcurPilot compares the tender with the company profile and
+     * vault. Run when the tender page first opens, and again on request.
+     */
+    public function fit(Request $request, string $tender, TenderFit $ai): JsonResponse
+    {
+        Gate::authorize('edit-tenant-data');
+        $tender = Tender::findOrFail($tender);
+        if (! $ai->enabled()) {
+            return response()->json(['message' => 'The fit check is switched off.'], 503);
+        }
+
+        try {
+            $fit = $ai->judge($tender, Requirement::where('tender_id', $tender->id)->orderBy('created_at')->get(), CompanyProfile::first(), VaultDocument::with('facts')->get());
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'ProcurPilot couldn’t check the fit just now. Try again in a minute.'], 502);
+        }
+        $tender->forceFill(['ai_fit' => $fit])->save();
+
+        return response()->json(['fit' => self::fitProps($tender)]);
+    }
+
+    /** @return array{verdict: string, reason: string, lots: list<string>, gaps: list<string>, at: string}|null */
+    private static function fitProps(Tender $tender): ?array
+    {
+        $f = $tender->ai_fit;
+
+        return $f === null ? null : ['verdict' => $f['verdict'], 'reason' => $f['reason'], 'lots' => $f['lots'], 'gaps' => $f['gaps'], 'at' => $f['at']];
     }
 
     public function update(Request $request, string $tender): RedirectResponse

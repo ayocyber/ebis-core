@@ -98,6 +98,7 @@ function ownedRoutes(array $ids): array
         ['POST', "tenders/{$t}/documents/{$ids['document']}/retry"],
         ['GET', "tenders/{$t}/requirements"],
         ['POST', "tenders/{$t}/requirements"],
+        ['POST', "tenders/{$t}/fit"],
         ['POST', "tenders/{$t}/requirements/triage"],
         ['POST', "tenders/{$t}/requirements/apply-triage"],
         ['POST', "tenders/{$t}/requirements/confirm"],
