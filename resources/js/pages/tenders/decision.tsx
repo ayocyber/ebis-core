@@ -365,7 +365,18 @@ function DecisionForm({
 
             {needsAck.length > 0 && (
                 <fieldset className="animate-fade-up mt-5 space-y-2">
-                    <legend className="mb-2 text-sm font-medium">Accept the open gaps as conditions</legend>
+                    <legend className="mb-2 flex w-full items-center justify-between gap-3 text-sm font-medium">
+                        Accept the open gaps as conditions
+                        {needsAck.length > 1 && (
+                            <label className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs font-normal">
+                                <Checkbox
+                                    checked={needsAck.every((b) => ack.includes(b.id))}
+                                    onCheckedChange={(v) => setAck(v === true ? needsAck.map((b) => b.id) : [])}
+                                />
+                                Accept all {needsAck.length}
+                            </label>
+                        )}
+                    </legend>
                     {needsAck.map((b) => (
                         <label
                             key={b.id}

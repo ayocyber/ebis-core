@@ -55,13 +55,7 @@ class DocumentReader
             return $empty;
         }
 
-        $kind = null;
-        foreach (self::KINDS as [$id, $pattern]) {
-            if (preg_match($pattern, $text)) {
-                $kind = $id;
-                break;
-            }
-        }
+        $kind = self::kindOf($text);
 
         return [
             'readable' => true,
@@ -71,6 +65,18 @@ class DocumentReader
             'expires_at' => DocumentChecker::expiryInText((string) preg_replace('/\s+/u', ' ', $text))?->toDateString(),
             'fact' => in_array($kind, ['el', 'pl', 'pi'], true) ? self::cover($text) : null,
         ];
+    }
+
+    /** The evidence slot a text or title reads like ("Employer's liability insurance" → "el"), or null. */
+    public static function kindOf(string $text): ?string
+    {
+        foreach (self::KINDS as [$id, $pattern]) {
+            if (preg_match($pattern, $text)) {
+                return $id;
+            }
+        }
+
+        return null;
     }
 
     /** "Limit of indemnity: GBP 10,000,000 any one occurrence" → "Cover: £10,000,000 any one occurrence" */

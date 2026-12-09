@@ -33,6 +33,44 @@ export function DocIcon({ doc, className }: { doc: Pick<VaultDocument, 'category
 export function DocumentCard({ doc, onOpen, style }: { doc: VaultDocument; onOpen: () => void; style?: React.CSSProperties }) {
     const { state, days } = expiryState(doc);
     const urgent = state === 'expired' || state === 'expiring';
+    // AI found it is the wrong file: say that first; its expiry date means nothing.
+    const wrong = doc.check?.wrong === true;
+    const wrongNote = doc.check?.notes.find((n) => n.wrong)?.text;
+
+    if (wrong) {
+        return (
+            <button
+                onClick={onOpen}
+                style={style}
+                className={cn(
+                    'bg-card animate-fade-up group border-status-not-met/40 flex flex-col gap-4 rounded-xl border p-4 text-left transition-all',
+                    'hover:border-status-not-met/60 focus-visible:ring-ring/40 outline-none focus-visible:ring-2',
+                )}
+            >
+                <div className="flex items-start gap-3">
+                    <DocIcon doc={doc} />
+                    <div className="min-w-0 flex-1">
+                        <p className="leading-snug font-semibold tracking-tight">{doc.title}</p>
+                        <p className="text-muted-foreground truncate text-xs">{doc.fileName}</p>
+                    </div>
+                </div>
+
+                <div className="bg-status-not-met/5 rounded-lg p-2.5 text-sm">
+                    <p className="text-status-not-met font-medium">{wrongNote}</p>
+                    {doc.check?.foundInstead && (
+                        <p className="text-muted-foreground mt-1 line-clamp-3 text-xs">ProcurPilot read it as: {doc.check.foundInstead}</p>
+                    )}
+                </div>
+
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                    <span className="bg-status-not-met/10 text-status-not-met ring-status-not-met/30 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset">
+                        <AlertTriangle className="size-3" /> Wrong document?
+                    </span>
+                    <span className="text-muted-foreground text-xs">Replace it with the real one</span>
+                </div>
+            </button>
+        );
+    }
 
     return (
         <button

@@ -22,7 +22,8 @@ class ExtractTenderDocumentText implements ShouldQueue
 {
     use Queueable;
 
-    public int $timeout = 300;
+    /** Reading the text, then Claude reading the document, can take a few minutes for a long pack. */
+    public int $timeout = 600;
 
     public function __construct(public string $tenantId, public string $documentId) {}
 

@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $extracted_text
  * @property list<int>|null $unreadable_pages
  * @property string|null $extraction_error
+ * @property array<string, mixed>|null $ai_reading what Claude read: who the document is for, scoring, submission rules, cost
  * @property Carbon|null $extracted_at
  * @property int|null $uploaded_by
  * @property Carbon $created_at
@@ -49,7 +50,7 @@ class TenderDocument extends Model
 
     protected $fillable = [
         'tender_id', 'name', 'kind', 'role', 'size_bytes', 'pages', 'disk', 'path', 'sha256', 'from_archive',
-        'extraction_status', 'extracted_text', 'unreadable_pages', 'extraction_error', 'extracted_at', 'uploaded_by',
+        'extraction_status', 'extracted_text', 'unreadable_pages', 'extraction_error', 'ai_reading', 'extracted_at', 'uploaded_by',
     ];
 
     /** The text can be megabytes; it is only loaded when asked for. */
@@ -62,6 +63,7 @@ class TenderDocument extends Model
             'pages' => 'integer',
             'extraction_status' => ExtractionStatus::class,
             'unreadable_pages' => 'array',
+            'ai_reading' => 'array',
             'extracted_at' => 'datetime',
         ];
     }
@@ -82,7 +84,7 @@ class TenderDocument extends Model
         $query->select(array_map(
             fn (string $column) => $this->qualifyColumn($column),
             ['id', 'tenant_id', 'tender_id', 'name', 'kind', 'role', 'size_bytes', 'pages', 'disk', 'path', 'sha256',
-                'from_archive', 'extraction_status', 'unreadable_pages', 'extraction_error', 'extracted_at',
+                'from_archive', 'extraction_status', 'unreadable_pages', 'extraction_error', 'ai_reading', 'extracted_at',
                 'uploaded_by', 'created_at', 'updated_at', 'deleted_at'],
         ));
     }
@@ -129,6 +131,36 @@ class TenderDocument extends Model
                 'unreadablePages' => $this->unreadable_pages ?: null,
                 'error' => $this->extraction_error,
             ], fn ($v) => $v !== null),
+            'ai' => $this->aiForFrontend(),
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * What Claude read, for the documents and requirements pages. `mismatch` warns when the
+     * document seems to belong to another tender (job 2).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function aiForFrontend(): ?array
+    {
+        $r = $this->ai_reading;
+        if ($r === null) {
+            return null;
+        }
+        if (isset($r['error'])) {
+            return ['error' => $r['error']];
+        }
+        $d = $r['document'] ?? [];
+
+        return [
+            'mismatch' => ($d['matches_tender'] ?? null) === 'no' ? [
+                'buyer' => $d['buyer'] ?? null,
+                'reference' => $d['reference'] ?? null,
+                'reason' => $d['mismatch_reason'] ?? null,
+            ] : null,
+            'scoring' => $r['scoring'] ?? [],
+            'submissionRules' => $r['submission_rules'] ?? [],
+            'costUsd' => $r['cost_usd'] ?? null,
+        ];
     }
 }

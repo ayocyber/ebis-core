@@ -11,7 +11,11 @@ export async function sendJson<T = unknown>(method: 'POST' | 'PATCH' | 'DELETE',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
         body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`Save failed (${res.status})`);
+    if (!res.ok) {
+        // Keep the server's own message (e.g. "ProcurPilot couldn’t draft it just now") when it sends one.
+        const data = (await res.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(data?.message ?? `Save failed (${res.status})`);
+    }
     return (await res.json()) as T;
 }
 

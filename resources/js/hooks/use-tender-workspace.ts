@@ -68,7 +68,10 @@ function initialVersions(tenderId: string): WorkspaceState['versions'] {
     return Object.fromEntries(
         bidSectionsFor(tenderId)
             .filter((s) => s.body.trim())
-            .map((s) => [s.id, [{ id: `v0-${s.id}`, at: '2026-10-30T16:00:00Z', by: s.assignee ?? 'ProcurPilot', label: 'First draft', body: s.body }]]),
+            .map((s) => [
+                s.id,
+                [{ id: `v0-${s.id}`, at: '2026-10-30T16:00:00Z', by: s.assignee ?? 'ProcurPilot', label: 'First draft', body: s.body }],
+            ]),
     );
 }
 

@@ -116,6 +116,10 @@ Route::middleware(['auth', 'tenant', 'own-tender'])->group(function () {
     // Requirements of a real tender (TUN-01/02/03).
     Route::post('tenders/{tender}/requirements', [RequirementController::class, 'store'])
         ->whereUuid('tender')->name('tenders.requirements.store');
+    Route::post('tenders/{tender}/requirements/triage', [RequirementController::class, 'triage'])
+        ->whereUuid('tender')->middleware('throttle:uploads')->name('tenders.requirements.triage');
+    Route::post('tenders/{tender}/requirements/apply-triage', [RequirementController::class, 'applyTriage'])
+        ->whereUuid('tender')->name('tenders.requirements.apply-triage');
     Route::post('tenders/{tender}/requirements/confirm/{requirement?}', [RequirementController::class, 'confirm'])
         ->whereUuid(['tender', 'requirement'])->name('tenders.requirements.confirm');
     Route::patch('tenders/{tender}/requirements/{requirement}', [RequirementController::class, 'update'])
@@ -152,6 +156,8 @@ Route::middleware(['auth', 'tenant', 'own-tender'])->group(function () {
         ->whereUuid(['tender', 'section'])->name('tenders.sections.versions.store');
     Route::post('tenders/{tender}/sections/{section}/versions/{version}/restore', [BidController::class, 'restore'])
         ->whereUuid(['tender', 'section', 'version'])->name('tenders.sections.versions.restore');
+    Route::post('tenders/{tender}/sections/{section}/draft', [BidController::class, 'draft'])
+        ->whereUuid(['tender', 'section'])->middleware('throttle:uploads')->name('tenders.sections.draft');
     Route::post('tenders/{tender}/compliance/map', [BidController::class, 'map'])
         ->whereUuid('tender')->name('tenders.compliance.map');
 

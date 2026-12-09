@@ -5,7 +5,7 @@ namespace App\Support\Vault;
 final readonly class CheckResult
 {
     /**
-     * @param  list<array{level: string, text: string}>  $notes
+     * @param  list<array{level: string, text: string, wrong?: bool}>  $notes  "wrong": AI found it is the wrong file (another kind of document, or another company's)
      */
     public function __construct(public array $notes, public ?string $status = null) {}
 

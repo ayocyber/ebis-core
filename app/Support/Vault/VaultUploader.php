@@ -8,10 +8,12 @@ use App\Models\CompanyProfile;
 use App\Models\ProfileFact;
 use App\Models\User;
 use App\Models\VaultDocument;
+use App\Support\Ai\VaultReader;
 use App\Support\AuditLog;
 use App\Support\Tenancy\CurrentTenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -70,7 +72,9 @@ class VaultUploader
                 $localPath = $temp;
             }
 
-            $result = app(DocumentChecker::class)->check($doc, $localPath, CompanyProfile::first());
+            $profile = CompanyProfile::first();
+            $result = $this->checkWithAi($doc, $localPath, $profile)
+                ?? app(DocumentChecker::class)->check($doc, $localPath, $profile);
             $doc->forceFill(['check_status' => $result->status(), 'check_notes' => $result->notes, 'checked_at' => now()])->save();
         } catch (Throwable $e) {
             report($e);
@@ -79,6 +83,65 @@ class VaultUploader
                 @unlink($temp);
             }
         }
+    }
+
+    /**
+     * Job 3: Claude reads the document once (or the reading made for the upload form is
+     * reused), and the checks compare that reading with what was entered and the profile.
+     * Null when AI is off or can't read it, so the checks without AI run instead.
+     */
+    private function checkWithAi(VaultDocument $doc, string $localPath, ?CompanyProfile $profile): ?CheckResult
+    {
+        $reader = app(VaultReader::class);
+        $reading = $doc->ai_reading;
+        if ($reading === null) {
+            if (! $reader->enabled()) {
+                return null;
+            }
+            $reading = self::cachedReading($doc->sha256);
+            if ($reading === null) {
+                try {
+                    $extension = strtolower(pathinfo($doc->file_name, PATHINFO_EXTENSION));
+                    $reading = $reader->read($localPath, $extension, $doc->file_name, $profile, $doc->title);
+                } catch (Throwable $e) {
+                    report($e);
+
+                    return null;
+                }
+            }
+            $doc->forceFill([
+                'ai_reading' => $reading,
+                // The facts it proves, for people and for the eligibility check (job 4).
+                'summary' => $doc->summary ?: VaultReader::forForm($reading)['summary'],
+            ])->save();
+        }
+
+        return AiCheck::result($reading, $doc, $profile);
+    }
+
+    /**
+     * A reading made when the file was chosen in the upload form, so saving it doesn't pay again.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function cachedReading(string $sha256): ?array
+    {
+        $r = Cache::get(self::cacheKey($sha256));
+
+        return is_array($r) ? $r : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $reading
+     */
+    public static function cacheReading(string $sha256, array $reading): void
+    {
+        Cache::put(self::cacheKey($sha256), $reading, now()->addDay());
+    }
+
+    private static function cacheKey(string $sha256): string
+    {
+        return 'vault-ai:'.app(CurrentTenant::class)->id().':'.$sha256;
     }
 
     /**

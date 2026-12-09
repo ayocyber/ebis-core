@@ -21,6 +21,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $vault_fingerprint
  * @property string $verdict
  * @property int $score
+ * @property bool $pack_missing run before the tender pack was added: score capped, never "qualifies"
+ * @property string|null $ai_cost_usd what Claude's judging cost, in US dollars (job 4)
  * @property int|null $run_by
  * @property Carbon $created_at
  * @property-read Collection<int, Assessment> $assessments
@@ -30,11 +32,11 @@ class EligibilityRun extends Model
 {
     use BelongsToTenant, HasUuids;
 
-    protected $fillable = ['tender_id', 'tender_version', 'profile_version', 'vault_fingerprint', 'verdict', 'score', 'run_by'];
+    protected $fillable = ['tender_id', 'tender_version', 'profile_version', 'vault_fingerprint', 'verdict', 'score', 'pack_missing', 'ai_cost_usd', 'run_by'];
 
     protected function casts(): array
     {
-        return ['tender_version' => 'integer', 'profile_version' => 'integer', 'score' => 'integer'];
+        return ['tender_version' => 'integer', 'profile_version' => 'integer', 'score' => 'integer', 'pack_missing' => 'boolean'];
     }
 
     /** @return HasMany<Assessment, $this> */

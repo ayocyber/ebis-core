@@ -9,8 +9,11 @@ use App\Models\Requirement;
 use App\Models\Tender;
 use App\Models\TenderDocument;
 use App\Models\User;
+use App\Support\Ai\TenderReader;
+use App\Support\Ai\TenderReading;
 use App\Support\AuditLog;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * A tender's requirements (TUN-01/02/03): suggestions found in the text, ones the
@@ -19,11 +22,12 @@ use Illuminate\Support\Facades\DB;
  */
 class RequirementBook
 {
-    public function __construct(private RequirementFinder $finder) {}
+    public function __construct(private RequirementFinder $finder, private TenderReader $reader) {}
 
     /**
-     * Suggestions from one document's text. A sentence already suggested, confirmed
-     * or dismissed for this tender is not suggested again.
+     * Suggestions from one document's text. Claude reads it when AI is on; if AI is off,
+     * the document is too long, or the reading fails, the keyword rules are used instead.
+     * A sentence already suggested, confirmed or dismissed for this tender is not suggested again.
      *
      * @return int How many were added
      */
@@ -38,6 +42,48 @@ class RequirementBook
             return 0;
         }
 
+        $reading = $this->readWithAi($doc, $text);
+        if ($reading !== null) {
+            // The keyword suggestions for this document were mostly noise; the AI reading replaces them.
+            Requirement::suggested()->where('document_id', $doc->id)->where('origin', 'found')->delete();
+
+            return $this->store($doc, array_map(fn (array $r) => [$r['requirement'], 'ai', $r['confidence'], $r['reason']], $reading->requirements));
+        }
+
+        return $this->store($doc, array_map(fn (FoundRequirement $f) => [$f, 'found', null, null], $this->finder->find($text)));
+    }
+
+    /** Null when AI is off or can't read it; what went wrong is kept on the document. */
+    private function readWithAi(TenderDocument $doc, string $text): ?TenderReading
+    {
+        if (! $this->reader->enabled()) {
+            return null;
+        }
+        if (! $this->reader->fits($text)) {
+            $doc->forceFill(['ai_reading' => ['error' => 'Too long for ProcurPilot to read in full; the keyword rules read it instead.', 'read_at' => now()->toIso8601ZuluString()]])->save();
+
+            return null;
+        }
+
+        try {
+            $reading = $this->reader->read($doc->tender, $doc->name, $text);
+        } catch (Throwable $e) {
+            report($e);
+            $doc->forceFill(['ai_reading' => ['error' => 'ProcurPilot could not read it; the keyword rules read it instead.', 'read_at' => now()->toIso8601ZuluString()]])->save();
+
+            return null;
+        }
+
+        $doc->forceFill(['ai_reading' => $reading->summary])->save();
+
+        return $reading;
+    }
+
+    /**
+     * @param  list<array{0: FoundRequirement, 1: string, 2: int|null, 3: string|null}>  $found
+     */
+    private function store(TenderDocument $doc, array $found): int
+    {
         /** @var array<string, true> $seen */
         $seen = array_fill_keys(
             Requirement::withTrashed()->where('tender_id', $doc->tender_id)->whereNotNull('quote_hash')->pluck('quote_hash')->all(),
@@ -45,7 +91,7 @@ class RequirementBook
         );
         $added = 0;
 
-        foreach ($this->finder->find($text) as $f) {
+        foreach ($found as [$f, $origin, $confidence, $reason]) {
             $hash = Requirement::hashQuote($f->hashSource());
             if (isset($seen[$hash])) {
                 continue;
@@ -53,6 +99,8 @@ class RequirementBook
             $seen[$hash] = true;
 
             Requirement::create([
+                'ai_confidence' => $confidence,
+                'ai_reason' => $reason,
                 'tender_id' => $doc->tender_id,
                 'title' => $f->title,
                 'text' => $f->text,
@@ -64,7 +112,7 @@ class RequirementBook
                 'quote' => $f->quote,
                 'check_rule' => $f->check,
                 'weight' => $f->weight,
-                'origin' => 'found',
+                'origin' => $origin,
                 'quote_hash' => $hash,
             ]);
             $added++;

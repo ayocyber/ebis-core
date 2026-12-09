@@ -85,6 +85,14 @@ class EligibilityChecker
         $pattern = ['public' => '/public/i', 'employers' => '/employer/i', 'professional' => '/professional|indemnity/i'][$kind] ?? '/$^/';
         $row = collect($this->profile->insurance ?? [])->first(fn ($r) => preg_match($pattern, $r['label']));
         $doc = $this->vault->first(fn (VaultDocument $d) => $d->category->value === 'insurance' && preg_match($pattern, $d->title));
+        $source = 'company_profile';
+
+        // Not typed into the profile: use the cover ProcurPilot read off the certificate itself.
+        if ($row === null && ($read = $this->coverOnCertificate($kind)) !== null) {
+            [$doc, $cover] = $read;
+            $row = ['label' => $label, 'cover' => $cover];
+            $source = 'certificate';
+        }
 
         if ($row === null) {
             return new Outcome(S::Unknown, "No {$label} cover in your profile", "The buyer asks for {$label} cover of at least ".self::gbp($amount).'. Your company profile does not list it.',
@@ -93,7 +101,7 @@ class EligibilityChecker
         }
 
         $cover = (int) $row['cover'];
-        $facts = [$this->fact("insurance-{$kind}", "{$label} cover", self::gbp($cover), 'company_profile', $doc)];
+        $facts = [$this->fact("insurance-{$kind}", "{$label} cover", self::gbp($cover), $source, $doc)];
         $need = "{$label} cover of at least ".self::gbp($amount);
 
         if ($cover < $amount) {
@@ -210,6 +218,27 @@ class EligibilityChecker
     private function docFact(VaultDocument $doc): array
     {
         return $this->fact("doc-{$doc->id}", $doc->title, $doc->reference ?? $doc->title, $doc->category->factSource()->value, $doc);
+    }
+
+    /**
+     * The largest cover of this kind ProcurPilot read on an insurance certificate in the vault.
+     *
+     * @return array{0: VaultDocument, 1: int}|null
+     */
+    private function coverOnCertificate(string $kind): ?array
+    {
+        $type = ['public' => 'pl', 'employers' => 'el', 'professional' => 'pi'][$kind] ?? null;
+        $best = null;
+        foreach ($this->vault as $d) {
+            foreach ((array) ($d->ai_reading['details']['insurance_types'] ?? []) as $t) {
+                $cover = is_array($t) && ($t['type'] ?? null) === $type ? (int) ($t['cover'] ?? 0) : 0;
+                if ($cover > 0 && ($best === null || $cover > $best[1])) {
+                    $best = [$d, $cover];
+                }
+            }
+        }
+
+        return $best;
     }
 
     /**

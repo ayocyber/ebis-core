@@ -42,8 +42,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property Carbon|null $alerted_30_at
  * @property int|null $uploaded_by
  * @property string|null $check_status passed, warnings or unreadable; null if never checked
- * @property list<array{level: string, text: string}>|null $check_notes
+ * @property list<array{level: string, text: string, wrong?: bool}>|null $check_notes
  * @property Carbon|null $checked_at
+ * @property array<string, mixed>|null $ai_reading what Claude read in it (job 3): kind, details, problems, summary, cost
  * @property Carbon $created_at
  * @property-read Collection<int, ProfileFact> $facts
  * @property-read User|null $uploader
@@ -60,7 +61,7 @@ class VaultDocument extends Model
     protected $fillable = [
         'title', 'category', 'file_name', 'kind', 'mime_type', 'size_bytes', 'disk', 'path', 'sha256',
         'issuer', 'reference', 'issued_at', 'expires_at', 'summary', 'replaces_id', 'uploaded_by',
-        'check_status', 'check_notes', 'checked_at',
+        'check_status', 'check_notes', 'checked_at', 'ai_reading',
     ];
 
     protected function casts(): array
@@ -74,6 +75,7 @@ class VaultDocument extends Model
             'alerted_90_at' => 'datetime',
             'alerted_30_at' => 'datetime',
             'check_notes' => 'array',
+            'ai_reading' => 'array',
             'checked_at' => 'datetime',
         ];
     }
@@ -136,11 +138,16 @@ class VaultDocument extends Model
             'uploadedBy' => $this->uploader->name ?? 'Former member',
             'replaces' => $this->replaces_id,
             // What the content check found (null: uploaded before checks existed).
-            'check' => $this->check_status === null ? null : [
+            'check' => $this->check_status === null ? null : array_filter([
                 'status' => $this->check_status,
                 'notes' => $this->check_notes ?? [],
                 'checkedAt' => $this->checked_at?->toIso8601ZuluString(),
-            ],
+                // "Read by ProcurPilot · 90% sure"
+                'ai' => $this->ai_reading === null ? null : ['confidence' => (int) ($this->ai_reading['confidence'] ?? 0)],
+                // AI found it is the wrong file: the card says so plainly, with what the file really is.
+                'wrong' => collect($this->check_notes ?? [])->contains(fn ($n) => ($n['wrong'] ?? false) === true) ?: null,
+                'foundInstead' => $this->ai_reading['summary'] ?? null,
+            ], fn ($v) => $v !== null),
         ], fn ($v) => $v !== null);
     }
 }

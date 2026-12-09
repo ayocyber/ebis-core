@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { draftFor } from '@/data/mock-bid';
 import { findTender } from '@/data/mock-ebis';
+import { useDictation } from '@/hooks/use-dictation';
 import { type SectionVersion, useTenderWorkspace } from '@/hooks/use-tender-workspace';
 import AppLayout from '@/layouts/app-layout';
 import { sectionStatusMeta } from '@/lib/compliance';
@@ -27,12 +28,16 @@ import {
     History,
     ListChecks,
     Loader2,
+    Mic,
+    PanelLeftClose,
+    PanelLeftOpen,
     Plus,
     Quote,
     RotateCcw,
     Save,
     ShieldCheck,
     Sparkles,
+    Square,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -66,12 +71,15 @@ export function BidScreen({
     tender,
     workspace,
     draftFor,
+    draftWithAi,
     onAddSection,
 }: {
     tender: Tender;
     workspace: BidWorkspaceApi;
-    /** AI drafting; without it the screen says drafting is not available yet */
+    /** Sample tenders: plays a canned draft */
     draftFor?: (section: BidSection) => string;
+    /** Real tenders: Claude drafts on the server (job 6). Resolves to an error message, or null. Without either, drafting is "coming soon". */
+    draftWithAi?: (sectionId: string) => Promise<string | null>;
     onAddSection?: (title: string) => void;
 }) {
     const { role, auth } = usePage<SharedData>().props;
@@ -82,10 +90,41 @@ export function BidScreen({
     const [selectedId, setSelectedId] = useState(() => sections.find((s) => s.warnings.length)?.id ?? sections[0]?.id);
     const [panel, setPanel] = useState<Panel>('checks');
     const [drafting, setDrafting] = useState(false);
+    const [aiBusy, setAiBusy] = useState(false);
+    const [aiError, setAiError] = useState<string | null>(null);
     const textRef = useRef<HTMLTextAreaElement>(null);
     const timer = useRef<number | null>(null);
 
     const section = sections.find((s) => s.id === selectedId) ?? sections[0];
+
+    // The section list can be closed for more writing room; remembered on this device.
+    const [listOpen, setListOpen] = useState(() => typeof window === 'undefined' || localStorage.getItem('bid.sections') !== 'closed');
+    const toggleList = (open: boolean) => {
+        setListOpen(open);
+        localStorage.setItem('bid.sections', open ? 'open' : 'closed');
+    };
+
+    // Voice typing: each finished phrase goes in where the cursor is (or at the end).
+    const voice = useDictation((text) => {
+        if (!section || !text) return;
+        const el = textRef.current;
+        const body = section.body;
+        const at = el && document.activeElement === el ? el.selectionStart : body.length;
+        const before = body.slice(0, at);
+        const after = body.slice(at);
+        const phrase = text.charAt(0).toUpperCase() + text.slice(1);
+        const glue = before === '' || /\s$/.test(before) || /^[.,!?:;\n]/.test(text) ? '' : ' ';
+        const next =
+            before + glue + (/[.!?]\s*$/.test(before) || before.trim() === '' ? phrase : text) + (after && !/^\s/.test(after) ? ' ' : '') + after;
+        updateSection(section.id, { body: next, ...(section.status === 'not_started' ? { status: 'drafting' as const } : {}) });
+        requestAnimationFrame(() => {
+            if (el && document.activeElement === el) {
+                const pos = next.length - after.length;
+                el.setSelectionRange(pos, pos);
+            }
+        });
+    });
+    useEffect(() => () => voice.stop(), [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
     const reqs = useMemo(() => rows.filter((r) => section?.requirementIds.includes(r.requirement.id)), [rows, section]);
     const facts = useMemo(() => {
         const map = new Map<string, ProfileFact>();
@@ -162,6 +201,17 @@ export function BidScreen({
                 saveVersion(section.id, 'Drafted by ProcurPilot', 'ProcurPilot');
             }
         }, 30);
+    };
+
+    const runAiDraft = () => {
+        if (!draftWithAi || aiBusy) return;
+        setAiBusy(true);
+        setAiError(null);
+        void draftWithAi(section.id).then((error) => {
+            setAiBusy(false);
+            setAiError(error);
+            if (!error) setPanel('checks');
+        });
     };
 
     const insertCitation = (fact: ProfileFact) => {
@@ -241,11 +291,31 @@ export function BidScreen({
                     </Select>
                 </div>
 
-                <div className="grid items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)_340px]">
+                <div
+                    className={cn(
+                        'grid items-start gap-5',
+                        listOpen ? 'xl:grid-cols-[260px_minmax(0,1fr)_340px]' : 'xl:grid-cols-[minmax(0,1fr)_340px]',
+                    )}
+                >
                     {/* Section list */}
-                    <nav aria-label="Bid sections" className="bg-card hidden overflow-hidden rounded-2xl border xl:sticky xl:top-20 xl:block">
+                    <nav
+                        aria-label="Bid sections"
+                        className={cn('bg-card hidden overflow-hidden rounded-2xl border xl:sticky xl:top-20', listOpen && 'xl:block')}
+                    >
                         <div className="border-b px-4 py-3">
-                            <p className="text-sm font-semibold">Sections</p>
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-sm font-semibold">Sections</p>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="-mr-2 size-7"
+                                    onClick={() => toggleList(false)}
+                                    aria-label="Hide sections"
+                                    title="Hide sections for more writing room"
+                                >
+                                    <PanelLeftClose className="size-4" />
+                                </Button>
+                            </div>
                             <p className="text-muted-foreground text-xs">
                                 {done} of {sections.length} complete
                             </p>
@@ -295,12 +365,26 @@ export function BidScreen({
                     {/* Editor */}
                     <section className="bg-card overflow-hidden rounded-2xl border" aria-label="Editor">
                         <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
-                            <div className="min-w-0">
-                                <h2 className="text-lg font-semibold tracking-tight">{section.title}</h2>
-                                <p className="text-muted-foreground text-xs">
-                                    Answers {reqs.map((r) => r.requirement.code).join(', ') || 'no requirements yet'} ·{' '}
-                                    {section.assignee ?? 'Unassigned'}
-                                </p>
+                            <div className="flex min-w-0 items-start gap-2">
+                                {!listOpen && (
+                                    <Button
+                                        size="icon"
+                                        variant="outline"
+                                        className="mt-0.5 hidden size-8 shrink-0 xl:inline-flex"
+                                        onClick={() => toggleList(true)}
+                                        aria-label="Show sections"
+                                        title={`Show sections (${done} of ${sections.length} complete)`}
+                                    >
+                                        <PanelLeftOpen className="size-4" />
+                                    </Button>
+                                )}
+                                <div className="min-w-0">
+                                    <h2 className="text-lg font-semibold tracking-tight">{section.title}</h2>
+                                    <p className="text-muted-foreground text-xs">
+                                        Answers {reqs.map((r) => r.requirement.code).join(', ') || 'no requirements yet'} ·{' '}
+                                        {section.assignee ?? 'Unassigned'}
+                                    </p>
+                                </div>
                             </div>
                             <Select
                                 value={section.status}
@@ -334,14 +418,48 @@ export function BidScreen({
                                     <Button size="sm" variant="ghost" onClick={draftWithEbis} disabled={!editable} className="text-primary">
                                         <Sparkles className="size-4" /> {section.body.trim() ? 'Continue with ProcurPilot' : 'Draft with ProcurPilot'}
                                     </Button>
-                                ) : (
+                                ) : draftWithAi ? (
                                     <Button
                                         size="sm"
                                         variant="ghost"
-                                        disabled
-                                        title="Drafting with AI arrives once it is switched on for your company."
+                                        onClick={runAiDraft}
+                                        disabled={!editable || aiBusy}
+                                        className="text-primary"
+                                        title="Claude writes a first draft from the requirements and your evidence. What's there now is kept as a version."
                                     >
-                                        <Sparkles className="size-4" /> AI drafting: coming soon
+                                        {aiBusy ? (
+                                            <>
+                                                <Loader2 className="size-4 animate-spin" /> ProcurPilot is writing… (up to a minute)
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Sparkles className="size-4" />{' '}
+                                                {section.body.trim() ? 'Redraft with ProcurPilot' : 'Draft with ProcurPilot'}
+                                            </>
+                                        )}
+                                    </Button>
+                                ) : (
+                                    <Button size="sm" variant="ghost" disabled title="Drafting arrives once it is switched on for your company.">
+                                        <Sparkles className="size-4" /> Drafting: coming soon
+                                    </Button>
+                                )}
+                                {voice.supported && (
+                                    <Button
+                                        size="sm"
+                                        variant={voice.listening ? 'destructive' : 'ghost'}
+                                        onClick={() => (voice.listening ? voice.stop() : voice.start())}
+                                        disabled={!editable || drafting || aiBusy}
+                                        title="Speak and your words are typed in where the cursor is"
+                                    >
+                                        {voice.listening ? (
+                                            <>
+                                                <Square className="size-3.5 fill-current" /> Stop
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Mic className="size-4" /> Dictate
+                                            </>
+                                        )}
                                     </Button>
                                 )}
                                 <Button size="sm" variant="ghost" onClick={() => setPanel('evidence')} className="hidden sm:inline-flex">
@@ -377,6 +495,42 @@ export function BidScreen({
                             </div>
                         )}
 
+                        {(voice.listening || voice.error) && (
+                            <p
+                                role={voice.error ? 'alert' : 'status'}
+                                className={cn(
+                                    'flex items-center gap-2 border-b px-5 py-2 text-sm',
+                                    voice.error
+                                        ? 'text-status-not-met bg-status-not-met/5'
+                                        : 'bg-red-50 text-red-900 dark:bg-red-500/10 dark:text-red-200',
+                                )}
+                            >
+                                {voice.error ?? (
+                                    <>
+                                        <span className="size-2 shrink-0 animate-pulse rounded-full bg-red-500" />
+                                        <span className="min-w-0 truncate">
+                                            Listening…{' '}
+                                            {voice.hearing ? (
+                                                <i className="opacity-70">“{voice.hearing}”</i>
+                                            ) : (
+                                                'speak now. Say “full stop” or “comma” for punctuation.'
+                                            )}
+                                        </span>
+                                    </>
+                                )}
+                            </p>
+                        )}
+                        {aiError && (
+                            <p role="alert" className="text-status-not-met bg-status-not-met/5 border-b px-5 py-2 text-sm">
+                                {aiError}
+                            </p>
+                        )}
+                        {draftWithAi && section.body.includes('[TO ADD') && (
+                            <p className="text-status-partial border-b bg-amber-50 px-5 py-2 text-xs dark:bg-amber-500/10">
+                                ProcurPilot only writes what your evidence shows. Fill in each [TO ADD: …] before submitting; see Checks for what’s
+                                missing.
+                            </p>
+                        )}
                         <div className="relative">
                             <label htmlFor="section-body" className="sr-only">
                                 {section.title}
@@ -385,8 +539,8 @@ export function BidScreen({
                                 id="section-body"
                                 ref={textRef}
                                 value={section.body}
-                                readOnly={!editable || drafting}
-                                onBlur={() => editable && !drafting && saveVersion(section.id, 'Edited')}
+                                readOnly={!editable || drafting || aiBusy}
+                                onBlur={() => editable && !drafting && !aiBusy && saveVersion(section.id, 'Edited')}
                                 onChange={(e) => {
                                     updateSection(section.id, {
                                         body: e.target.value,
@@ -394,7 +548,7 @@ export function BidScreen({
                                     });
                                 }}
                                 placeholder={
-                                    draftFor
+                                    draftFor || draftWithAi
                                         ? 'Start writing, or let ProcurPilot draft this section from the tender clauses and your evidence.'
                                         : 'Start writing. Use Cite evidence to reference facts from your vault and profile.'
                                 }
@@ -405,6 +559,17 @@ export function BidScreen({
                                     <Button
                                         size="sm"
                                         onClick={draftWithEbis}
+                                        className="pointer-events-auto rounded-full shadow-[0_10px_28px_-12px_var(--glow)]"
+                                    >
+                                        <Sparkles className="size-4" /> Draft this section with ProcurPilot
+                                    </Button>
+                                </div>
+                            )}
+                            {!section.body.trim() && !aiBusy && editable && draftWithAi && (
+                                <div className="pointer-events-none absolute inset-x-0 bottom-10 flex justify-center">
+                                    <Button
+                                        size="sm"
+                                        onClick={runAiDraft}
                                         className="pointer-events-auto rounded-full shadow-[0_10px_28px_-12px_var(--glow)]"
                                     >
                                         <Sparkles className="size-4" /> Draft this section with ProcurPilot

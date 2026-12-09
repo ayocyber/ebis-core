@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Vault\StoreVaultDocumentRequest;
+use App\Models\CompanyProfile;
 use App\Models\User;
 use App\Models\VaultDocument;
+use App\Support\Ai\VaultReader;
+use App\Support\Vault\AiCheck;
 use App\Support\Vault\DocumentReader;
 use App\Support\Vault\VaultUploader;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +19,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * Evidence vault (PRF-02, PRF-03). The document list itself is a shared Inertia
@@ -41,7 +45,7 @@ class VaultDocumentController extends Controller
      * Reads a file before it is saved, to fill in the upload form from its text.
      * Nothing is stored.
      */
-    public function read(Request $request, DocumentReader $reader): JsonResponse
+    public function read(Request $request, DocumentReader $reader, VaultReader $ai): JsonResponse
     {
         Gate::authorize('edit-tenant-data');
         $request->validate([
@@ -49,8 +53,29 @@ class VaultDocumentController extends Controller
         ]);
         /** @var UploadedFile $file */
         $file = $request->file('file');
+        $path = (string) $file->getRealPath();
+        $extension = strtolower($file->getClientOriginalExtension());
 
-        return response()->json($reader->read((string) $file->getRealPath(), strtolower($file->getClientOriginalExtension())));
+        // Job 3: Claude reads it (scans and photos too). The reading is kept for a day, so
+        // saving the same file reuses it instead of paying again.
+        if ($ai->enabled()) {
+            $sha = (string) hash_file('sha256', $path);
+            try {
+                $reading = VaultUploader::cachedReading($sha)
+                    ?? $ai->read($path, $extension, $file->getClientOriginalName(), CompanyProfile::first());
+                VaultUploader::cacheReading($sha, $reading);
+
+                $form = VaultReader::forForm($reading);
+                // Another company's document: say so before it is saved.
+                $form['other_company'] = AiCheck::otherCompany($form['company_name'], CompanyProfile::first()) ? $form['company_name'] : null;
+
+                return response()->json($form);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+
+        return response()->json($reader->read($path, $extension));
     }
 
     /** Read the document again, e.g. after correcting its details or the company profile. */

@@ -10,18 +10,21 @@ type Versions = Record<string, SectionVersion[]>;
 /**
  * Real tenders: the bid is saved on the server. Typing shows straight away and is
  * saved a moment after the user stops; versions and restores go to the server too
- * (BID-03, BID-05). There is no AI drafting here.
+ * (BID-03, BID-05). "Draft with AI" asks Claude on the server (job 6) when AI is on.
  */
 export default function LiveBid({
     tender,
     rows,
     sections: initialSections,
     versions: initialVersions,
+    aiDrafting = false,
 }: {
     tender: Tender;
     rows: EligibilityRow[];
     sections: BidSection[];
     versions: Versions;
+    /** AI is switched on and has a key */
+    aiDrafting?: boolean;
 }) {
     const workspace = useServerBid(tender, rows, initialSections, initialVersions);
 
@@ -30,6 +33,7 @@ export default function LiveBid({
             <BidScreen
                 tender={tender}
                 workspace={workspace}
+                draftWithAi={aiDrafting ? workspace.draftWithAi : undefined}
                 onAddSection={(title) => router.post(route('tenders.sections.store', tender.id), { title }, { preserveScroll: true })}
             />
             {workspace.saveFailed && (
@@ -49,7 +53,7 @@ function useServerBid(
     rows: EligibilityRow[],
     initialSections: BidSection[],
     initialVersions: Versions,
-): BidWorkspaceApi & { saveFailed: boolean } {
+): BidWorkspaceApi & { saveFailed: boolean; draftWithAi: (id: string) => Promise<string | null> } {
     const [sections, setSections] = useState(initialSections);
     const [versions, setVersions] = useState(initialVersions);
     const [saveFailed, setSaveFailed] = useState(false);
@@ -120,5 +124,16 @@ function useServerBid(
         );
     };
 
-    return { rows, sections, versions, updateSection, saveVersion, restoreVersion, saveFailed };
+    // Job 6: save what's typed first, then Claude drafts; what was there stays as a version.
+    const draftWithAi = (id: string) =>
+        flush(id)
+            .then(() => sendJson<{ section: BidSection; versions: SectionVersion[] }>('POST', route('tenders.sections.draft', [tender.id, id])))
+            .then(({ section, versions: list }) => {
+                setSections((all) => all.map((s) => (s.id === id ? section : s)));
+                setVersions((v) => ({ ...v, [id]: list }));
+                return null;
+            })
+            .catch((e: unknown) => (e instanceof Error ? e.message : 'ProcurPilot couldn’t draft it just now.'));
+
+    return { rows, sections, versions, updateSection, saveVersion, restoreVersion, saveFailed, draftWithAi };
 }

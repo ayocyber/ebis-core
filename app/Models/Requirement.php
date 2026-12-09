@@ -38,6 +38,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property Carbon|null $edited_at
  * @property array{data?: array<string, mixed>, remove?: bool, reason: string, by: string, by_id: int, at: string}|null $pending_change a weakening change waiting for an owner
  * @property string $origin
+ * @property int|null $ai_confidence how sure Claude was, 0–100 (origin "ai")
+ * @property string|null $ai_reason why Claude read it as a requirement
  * @property string|null $quote_hash
  * @property Carbon|null $confirmed_at
  * @property int $version
@@ -52,7 +54,7 @@ class Requirement extends Model
 
     protected $fillable = [
         'tender_id', 'code', 'title', 'text', 'category', 'topic', 'weight', 'document_id', 'page', 'section',
-        'quote', 'check_rule', 'origin', 'quote_hash', 'confirmed_at', 'confirmed_by', 'version', 'created_by',
+        'quote', 'check_rule', 'origin', 'ai_confidence', 'ai_reason', 'quote_hash', 'confirmed_at', 'confirmed_by', 'version', 'created_by',
     ];
 
     protected function casts(): array
@@ -61,6 +63,7 @@ class Requirement extends Model
             'category' => RequirementCategory::class,
             'topic' => RequirementTopic::class,
             'weight' => 'integer',
+            'ai_confidence' => 'integer',
             'page' => 'integer',
             'check_rule' => 'array',
             'as_read' => 'array',
@@ -122,7 +125,7 @@ class Requirement extends Model
     /** Read from the tender: its exact words and where they are are facts, not opinions, so nobody edits them. */
     public function sourceLocked(): bool
     {
-        return $this->origin === 'found';
+        return in_array($this->origin, ['found', 'ai'], true);
     }
 
     /**
@@ -201,6 +204,8 @@ class Requirement extends Model
             ],
             'check' => $this->check_rule,
             'origin' => $this->origin,
+            // Marked "Read by ProcurPilot · 92% sure" wherever it is shown.
+            'ai' => $this->origin === 'ai' ? ['confidence' => $this->ai_confidence ?? 0, 'reason' => $this->ai_reason ?? ''] : null,
             'confirmed' => $this->confirmed_at !== null,
             'version' => $this->version,
             'sourceLocked' => $this->sourceLocked(),

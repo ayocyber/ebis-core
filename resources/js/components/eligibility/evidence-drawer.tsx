@@ -7,6 +7,7 @@ import { needsEvidence, requirementKind } from '@/lib/requirement-kind';
 import { cn } from '@/lib/utils';
 import type { AssessmentStatus, EligibilityRow, EvidenceOption, ProfileFact } from '@/types/ebis';
 import {
+    AlertTriangle,
     BadgeCheck,
     CalendarClock,
     Check,
@@ -170,6 +171,23 @@ function DrawerBody({
                                     </p>
                                 )
                             )}
+                            {/* Job 5: AI checked whether the chosen proof supports it. */}
+                            {a.override.proofCheck && a.override.proofCheck.supports !== 'yes' && (
+                                <p
+                                    role="alert"
+                                    className="text-status-partial mt-1.5 flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs dark:bg-amber-500/10"
+                                >
+                                    <AlertTriangle className="mt-px size-3.5 shrink-0" />
+                                    <span>
+                                        ProcurPilot checked the proof ({a.override.proofCheck.confidence}% sure): {a.override.proofCheck.reason}
+                                    </span>
+                                </p>
+                            )}
+                            {a.override.proofCheck?.supports === 'yes' && (
+                                <p className="text-status-met mt-1.5 flex items-center gap-1.5 text-xs">
+                                    <BadgeCheck className="size-3.5" /> ProcurPilot checked the proof: it supports this.
+                                </p>
+                            )}
                         </div>
                     </div>
                 )}
@@ -287,11 +305,12 @@ function DrawerBody({
                     <Button size="sm" variant={a.reviewed ? 'outline' : 'default'} className="ml-auto" onClick={() => onToggleReviewed(r.id)}>
                         {a.reviewed ? (
                             <>
-                                <Check className="size-4" /> Reviewed
+                                <Check className="size-4" /> {a.method === 'ai' ? 'Agreed' : 'Reviewed'}
                             </>
                         ) : (
                             <>
-                                <BadgeCheck className="size-4" /> Mark as reviewed
+                                {/* An AI answer counts once a person agrees with it, or changes it with a reason. */}
+                                <BadgeCheck className="size-4" /> {a.method === 'ai' ? 'Agree with ProcurPilot' : 'Mark as reviewed'}
                             </>
                         )}
                     </Button>

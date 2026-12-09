@@ -17,12 +17,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $requirement_id
  * @property int $requirement_version
  * @property AssessmentStatus $status
- * @property string $method
+ * @property string $method rule, user (needs a person's judgement) or ai
+ * @property int|null $confidence how sure Claude was, 0–100 (method "ai")
  * @property string $summary
  * @property string $reasoning
  * @property list<array<string, mixed>> $facts
  * @property array{factLabel: string, expiresAt: string}|null $stale
- * @property array{previousStatus: string, reason: string, by: string, at: string, evidence?: array{id: string, title: string, category: string}}|null $override
+ * @property array{previousStatus: string, reason: string, by: string, at: string, evidence?: array{id: string, title: string, category: string}, proofCheck?: array{supports: string, reason: string, confidence: int}}|null $override
  * @property bool $reviewed
  * @property Carbon $created_at
  * @property Carbon $updated_at
@@ -33,7 +34,7 @@ class Assessment extends Model
     use BelongsToTenant, HasUuids;
 
     protected $fillable = [
-        'run_id', 'requirement_id', 'requirement_version', 'status', 'method', 'summary', 'reasoning',
+        'run_id', 'requirement_id', 'requirement_version', 'status', 'method', 'confidence', 'summary', 'reasoning',
         'facts', 'stale', 'override', 'reviewed',
     ];
 
@@ -42,6 +43,7 @@ class Assessment extends Model
         return [
             'status' => AssessmentStatus::class,
             'requirement_version' => 'integer',
+            'confidence' => 'integer',
             'facts' => 'array',
             'stale' => 'array',
             'override' => 'array',
@@ -68,7 +70,8 @@ class Assessment extends Model
             'id' => $this->id,
             'requirementId' => $this->requirement_id,
             'status' => $this->status->value,
-            'confidence' => 1,
+            // Rules and people are certain; Claude says how sure it is (shown as "AI · 88%").
+            'confidence' => $this->method === 'ai' ? ($this->confidence ?? 0) / 100 : 1,
             'summary' => $this->summary,
             'evidence' => [
                 'id' => "ev-{$this->id}",
@@ -84,7 +87,11 @@ class Assessment extends Model
                 'reasoning' => $this->reasoning,
             ],
             'assessedAt' => $this->created_at->toIso8601ZuluString(),
-            'assessedBy' => $this->method === 'user' ? 'You' : 'ebis-engine',
+            'assessedBy' => match ($this->method) {
+                'user' => 'You',
+                'ai' => 'ProcurPilot',
+                default => 'ebis-engine',
+            },
             'method' => $this->method,
             'stale' => $this->stale,
             'reviewed' => $this->reviewed,

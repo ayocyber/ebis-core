@@ -33,6 +33,15 @@ return [
         'key' => env('RESEND_KEY'),
     ],
 
+    // Claude reads tender documents (docs/ai-plan.md). Without a key the keyword rules are used.
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+        'model' => env('ANTHROPIC_MODEL', 'claude-opus-5-5'),
+        'enabled' => (bool) env('AI_ENABLED', true),
+        // Documents longer than this (characters) are read with the keyword rules instead, to cap the cost.
+        'max_chars' => (int) env('AI_MAX_CHARS', 600000),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

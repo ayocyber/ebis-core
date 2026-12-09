@@ -25,7 +25,7 @@ export const AI_REVIEW_THRESHOLD = 0.6;
 
 export const methodMeta: Record<AssessmentMethod, { label: string; hint: string }> = {
     rule: { label: 'Rule', hint: 'Checked by a fixed rule. The same inputs always give the same result.' },
-    ai: { label: 'AI', hint: 'A judgement call made by AI. Check it, especially when confidence is low.' },
+    ai: { label: 'ProcurPilot', hint: 'A judgement call made by ProcurPilot. Check it, especially when confidence is low.' },
 };
 
 export function needsReview(method: AssessmentMethod, confidence: number, reviewed: boolean): boolean {

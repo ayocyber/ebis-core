@@ -4,6 +4,7 @@ import { DocumentCard } from '@/components/vault/document-card';
 import { DocumentDrawer } from '@/components/vault/document-drawer';
 import { ExpiryTimeline } from '@/components/vault/expiry-timeline';
 import { UploadDialog, type UploadTarget } from '@/components/vault/upload-dialog';
+import { type EvidenceSlot, evidenceSlots, vaultMatches } from '@/data/evidence-slots';
 import { useVault } from '@/hooks/use-vault';
 import AppLayout from '@/layouts/app-layout';
 import { canEdit } from '@/lib/roles';
@@ -12,7 +13,7 @@ import { expiryState, vaultCategoryMeta, vaultCategoryOrder } from '@/lib/vault'
 import { type SharedData } from '@/types';
 import type { VaultCategory } from '@/types/ebis';
 import { Head, Link, usePage } from '@inertiajs/react';
-import { AlertTriangle, ArrowRight, CalendarClock, FolderLock, Search, SearchX, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CalendarClock, FolderLock, ListTodo, Search, SearchX, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 const urgency = { expired: 0, expiring: 1, renew_soon: 2, valid: 3, no_expiry: 4 } as const;
@@ -49,6 +50,10 @@ export default function Vault() {
         setDrawerOpen(true);
     };
     const startUpload = (target: UploadTarget = {}) => setUpload({ open: true, target });
+    // The documents most tenders ask for that aren't in the vault yet, essentials first.
+    const missing = evidenceSlots
+        .filter((s) => vaultMatches(s, documents).length === 0)
+        .sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'essential' ? -1 : 1));
     const current = documents.find((d) => d.id === openId) ?? null;
 
     return (
@@ -93,6 +98,13 @@ export default function Vault() {
                             Fix now <ArrowRight className="size-4" />
                         </Button>
                     </div>
+                )}
+
+                {editable && missing.length > 0 && (
+                    <StillToUpload
+                        missing={missing}
+                        onUpload={(s) => startUpload({ missing: { id: s.id, title: s.title, category: s.category, why: s.why } })}
+                    />
                 )}
 
                 {/* Stats */}
@@ -225,5 +237,48 @@ function Stat({ label, value, hint, tone = 'neutral' }: { label: string; value: 
             <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
             <p className="text-muted-foreground mt-1 text-xs">{hint}</p>
         </div>
+    );
+}
+
+/** The documents most tenders ask for that are still missing, each with its own upload button. */
+function StillToUpload({ missing, onUpload }: { missing: EvidenceSlot[]; onUpload: (slot: EvidenceSlot) => void }) {
+    const essentials = missing.filter((s) => s.tier === 'essential').length;
+
+    return (
+        <section className="bg-card animate-fade-up rounded-2xl border p-5" aria-labelledby="still-to-upload">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="still-to-upload" className="flex items-center gap-2 font-semibold tracking-tight">
+                    <ListTodo className="text-primary size-4" /> Still to upload ({missing.length})
+                </h2>
+                <p className="text-muted-foreground text-xs">
+                    {essentials > 0
+                        ? `${essentials} essential: most tenders fail you without ${essentials === 1 ? 'it' : 'them'}.`
+                        : 'All the essentials are in. These help you score higher.'}
+                </p>
+            </div>
+            <ul className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {missing.map((s) => (
+                    <li key={s.id} className="flex items-start gap-3 rounded-xl border p-3">
+                        <div className="min-w-0 flex-1">
+                            <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                {s.title}
+                                <span
+                                    className={cn(
+                                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase',
+                                        s.tier === 'essential' ? 'bg-status-not-met/10 text-status-not-met' : 'bg-muted text-muted-foreground',
+                                    )}
+                                >
+                                    {s.tier}
+                                </span>
+                            </p>
+                            <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">{s.why}</p>
+                        </div>
+                        <Button size="sm" variant="outline" onClick={() => onUpload(s)}>
+                            <Upload className="size-4" /> Upload
+                        </Button>
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }

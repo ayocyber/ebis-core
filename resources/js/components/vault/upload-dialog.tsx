@@ -4,10 +4,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { evidenceSlots } from '@/data/evidence-slots';
 import { setGapStatusFor } from '@/hooks/use-tender-workspace';
 import { firstError, saveDocument } from '@/hooks/use-vault';
 import { formatBytes, formatDate } from '@/lib/ebis';
-import { type DocumentReading, foundFields, readDocument, slotFor } from '@/lib/read-document';
+import { type DocumentReading, foundFields, readByLabel, readDocument, readingWarning, slotFor } from '@/lib/read-document';
 import { cn } from '@/lib/utils';
 import { type DocUsage, vaultCategoryMeta, vaultCategoryOrder } from '@/lib/vault';
 import type { MissingEvidence, Tender, VaultCategory, VaultDocument } from '@/types/ebis';
@@ -79,6 +80,7 @@ function UploadFlow({ target, onClose }: { target: UploadTarget; onClose: () => 
         setError(null);
         setFile(f);
         setReading(undefined);
+        setRightFile(false);
         setStep('details');
         // Fill in what the document's text says; the title stays as given when the upload is for a known slot.
         const fixedTitle = !!form.title;
@@ -91,11 +93,13 @@ function UploadFlow({ target, onClose }: { target: UploadTarget; onClose: () => 
                 category: fixedTitle || !slot ? cur.category : slot.category,
                 issuer: cur.issuer || r?.issuer || '',
                 reference: cur.reference || r?.reference || '',
+                issuedAt: cur.issuedAt || r?.issued_at || '',
                 expiresAt: cur.expiresAt || r?.expires_at || '',
             }));
         });
     };
     const [reading, setReading] = useState<DocumentReading | null | undefined>(undefined);
+    const [rightFile, setRightFile] = useState(false);
 
     const [saving, setSaving] = useState(false);
 
@@ -134,7 +138,12 @@ function UploadFlow({ target, onClose }: { target: UploadTarget; onClose: () => 
     };
 
     const expiryInPast = form.expiresAt && new Date(form.expiresAt) < new Date();
-    const valid = form.title.trim().length > 1 && !expiryInPast;
+    // AI says it's the wrong file: the person must tick that they checked it.
+    const warning = readingWarning(
+        reading,
+        evidenceSlots.find((s) => s.title === form.title),
+    );
+    const valid = form.title.trim().length > 1 && !expiryInPast && (!warning || rightFile);
 
     if (step === 'done') {
         return (
@@ -268,18 +277,36 @@ function UploadFlow({ target, onClose }: { target: UploadTarget; onClose: () => 
                                     : !reading
                                       ? 'couldn’t be read just now; add its details below'
                                       : !reading.readable
-                                        ? 'no text to read (a scan or image); add its details below'
-                                        : foundFields(reading).filter((x) => x !== 'cover').length
-                                          ? `filled in from the document: ${foundFields(reading)
-                                                .filter((x) => x !== 'cover')
-                                                .join(', ')}. Check them.`
-                                          : 'read, but no dates or numbers found; add its details below'}
+                                        ? reading.ai
+                                            ? 'ProcurPilot couldn’t read it; add its details below'
+                                            : 'no text to read (a scan or image); add its details below'
+                                        : readByLabel(reading) +
+                                          (foundFields(reading).filter((x) => x !== 'cover').length
+                                              ? `Filled in from the document: ${foundFields(reading)
+                                                    .filter((x) => x !== 'cover')
+                                                    .join(', ')}. Check them.`
+                                              : 'Read, but no dates or numbers found; add its details below')}
                             </p>
                         </div>
                         <button type="button" onClick={() => setStep('pick')} className="text-primary text-xs font-medium hover:underline">
                             Change
                         </button>
                     </div>
+                    {/* AI found it isn't what it's being added as, or is another company's. */}
+                    {warning && (
+                        <div role="alert" className="border-status-not-met/40 bg-status-not-met/10 space-y-2 rounded-lg border px-3 py-2 text-xs">
+                            <p className="text-status-not-met">{warning}</p>
+                            <label className="flex items-center gap-2">
+                                <input
+                                    type="checkbox"
+                                    className="accent-primary size-4"
+                                    checked={rightFile}
+                                    onChange={(e) => setRightFile(e.target.checked)}
+                                />
+                                I’ve checked: it’s the right file
+                            </label>
+                        </div>
+                    )}
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5 sm:col-span-2">
