@@ -44,7 +44,7 @@ class OpportunityController extends Controller
         $page = (int) ($filters['page'] ?? 1);
 
         // Tenders this company already started from the feeds.
-        $started = Tender::whereNotNull('source_url')->pluck('id', 'source_url');
+        $started = Tender::whereNotNull('source_url')->get(['id', 'source_url', 'stage'])->keyBy('source_url');
 
         $fetchedAt = OpportunityFeed::lastFetchedAt();
         // The free server sleeps, so the hourly fetch may not have run: catch up after this page is sent.
@@ -64,7 +64,8 @@ class OpportunityController extends Controller
             'results' => $results->forPage($page, self::PER_PAGE)->map(fn (array $r) => [
                 ...self::toFrontend($r['opportunity']),
                 'matched' => $r['matched'],
-                'tenderId' => $started[$r['opportunity']->url] ?? null,
+                'tenderId' => $started[$r['opportunity']->url]->id ?? null,
+                'tenderStage' => $started[$r['opportunity']->url]->stage ?? null,
             ])->values(),
             'total' => $results->count(),
             'page' => $page,

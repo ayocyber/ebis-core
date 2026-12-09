@@ -3,10 +3,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import AppLayout from '@/layouts/app-layout';
-import { daysUntil, formatDate, formatMoney } from '@/lib/ebis';
+import { daysUntil, formatDate, formatMoney, stageRoute } from '@/lib/ebis';
 import { canEdit } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 import { type SharedData } from '@/types';
+import type { TenderStage } from '@/types/ebis';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowRight, Building2, ChevronDown, ExternalLink, FileText, Loader2, MapPin, Plus, Radio, Search, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
@@ -32,6 +33,7 @@ interface Opportunity {
     selection: string[];
     matched: string[];
     tenderId: string | null;
+    tenderStage: TenderStage | null;
 }
 
 interface Filters {
@@ -490,7 +492,7 @@ function OpportunityCard({ o, index, editable }: { o: Opportunity; index: number
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
                 {o.tenderId ? (
                     <Button size="sm" variant="outline" asChild>
-                        <Link href={route('tenders.show', o.tenderId)}>
+                        <Link href={route(o.tenderStage ? stageRoute(o.tenderStage) : 'tenders.show', { tender: o.tenderId })}>
                             Open your tender <ArrowRight className="size-4" />
                         </Link>
                     </Button>

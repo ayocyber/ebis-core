@@ -3,7 +3,7 @@ import { NewTenderDialog } from '@/components/ebis/new-tender-dialog';
 import { TenderDropzone } from '@/components/ebis/tender-dropzone';
 import { Input } from '@/components/ui/input';
 import AppLayout from '@/layouts/app-layout';
-import { daysUntil, formatDate, formatMoney, stageIndex, stages } from '@/lib/ebis';
+import { daysUntil, formatDate, formatMoney, stageIndex, stageRoute, stages } from '@/lib/ebis';
 import { canEdit } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 import { type SharedData } from '@/types';
@@ -14,8 +14,9 @@ import { useMemo, useState } from 'react';
 
 type View = 'list' | 'grid';
 
+/** Open a tender where it is: the page for its current stage, not back at the start. */
 function tenderHref(t: Tender): string {
-    return route('tenders.show', t.id);
+    return route(stageRoute(t.stage), { tender: t.id });
 }
 
 export default function TendersIndex({ tenders }: { tenders: Tender[] }) {

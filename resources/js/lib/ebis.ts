@@ -207,6 +207,8 @@ export function stageRoute(stage: TenderStage): string {
     switch (stage) {
         case 'intake':
         case 'extraction':
+            // Still being read: the documents page shows the progress.
+            return 'tenders.show';
         case 'requirements':
             return 'tenders.requirements';
         case 'gaps':
