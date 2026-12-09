@@ -78,6 +78,9 @@ services:
         value: "true"
       - key: DEMO_PASSWORD
         sync: false
+      # Optional: the email of an account to fill with demo evidence and tenders at each stage.
+      - key: DEMO_STAGES_EMAIL
+        sync: false
 
       # ProcurPilot AI (Claude): reading documents, eligibility, Help me choose, drafting.
       # Key from console.anthropic.com → API keys. Without it the app uses the keyword rules only.
