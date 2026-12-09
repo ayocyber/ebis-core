@@ -26,7 +26,7 @@ use Illuminate\Support\Str;
  * @property string $title
  * @property string|null $reference
  * @property string|null $summary
- * @property array{lots: list<array{key: string, name: string}>, recommended: list<array{key: string, reason: string}>, items: array<string, array{lot: string|null, duplicate_of: string|null, is_requirement: bool, reason: string}>, cost_usd: float, at: string}|null $ai_triage
+ * @property array{lots: list<array{key: string, name: string}>, recommended: list<array{key: string, reason: string}>, items: array<string, array{lot: string|null, duplicate_of: string|null, is_requirement: bool, reason: string}>, cost_usd: float, at: string, chosen?: list<string>}|null $ai_triage
  * @property string $buyer_name
  * @property BuyerType $buyer_type
  * @property string|null $buyer_location

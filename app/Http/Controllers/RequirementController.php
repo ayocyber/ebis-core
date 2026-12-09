@@ -211,6 +211,8 @@ class RequirementController extends Controller
 
         $confirm = $waiting->only(array_keys(array_filter($plan, fn ($p) => $p === 'confirm')))->values()->all();
         $n = $book->confirm($tender, $confirm, $user);
+        // Remembered so drafting can name the lots being bid for.
+        $tender->forceFill(['ai_triage' => [...$tender->ai_triage, 'chosen' => $lots]])->save();
         $dismissed = 0;
         foreach (array_keys(array_filter($plan, fn ($p) => $p === 'dismiss')) as $id) {
             $req = $waiting->get($id);

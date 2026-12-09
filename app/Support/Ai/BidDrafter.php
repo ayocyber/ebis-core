@@ -58,7 +58,8 @@ class BidDrafter extends ClaudeReader
     public function draft(Tender $tender, BidSection $section, Collection $requirements, Collection $assessments, ?CompanyProfile $profile, Collection $vault): array
     {
         $content = implode("\n", array_filter([
-            "<tender>{$tender->title} · buyer: ".($tender->buyer ?? 'unknown').'</tender>',
+            "<tender>{$tender->title} · buyer: {$tender->buyer_name}".($tender->reference ? " · reference {$tender->reference}" : '').'</tender>',
+            self::lotsLine($tender),
             "<section title=\"{$section->title}\"".($section->word_limit ? " word_limit=\"{$section->word_limit}\"" : '').'>',
             trim((string) $section->body) !== '' ? "Existing text:\n".trim((string) $section->body) : 'No text yet.',
             '</section>',
@@ -174,5 +175,18 @@ class BidDrafter extends ClaudeReader
     {
         return collect(is_array($list) ? $list : [])->map(fn ($l) => Str::limit(trim((string) $l), 300, '…'))
             ->filter()->take(15)->values()->all();
+    }
+
+    /** The lots the company chose with "Help me choose", so the draft names them. */
+    private static function lotsLine(Tender $tender): ?string
+    {
+        $t = $tender->ai_triage;
+        $chosen = $t['chosen'] ?? null;
+        if (! is_array($chosen) || $chosen === []) {
+            return null;
+        }
+        $names = collect($t['lots'] ?? [])->keyBy('key');
+
+        return '<bidding_for>'.collect($chosen)->map(fn ($k) => 'Lot '.$k.(($n = $names[$k]['name'] ?? '') !== '' ? " ({$n})" : ''))->implode(', ').'</bidding_for>';
     }
 }

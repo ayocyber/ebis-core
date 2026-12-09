@@ -95,7 +95,8 @@ it('drafts a section from the buyer’s words and the evidence, and keeps what w
         ->toContain('Describe how you will implement the service in the first 90 days.')
         ->toContain('Rolled out to 40 practices in three phases.')
         ->toContain('Our own opening line.')
-        ->toContain('word_limit="500"');
+        ->toContain('word_limit="500"')
+        ->toContain('buyer: '.$this->tender->buyer_name);
     $section->refresh();
     expect($section->body)->toBe('We deliver phased go-lives [Case study — Kent GP Federation].')
         ->and($section->status)->toBe('drafting')
@@ -178,4 +179,13 @@ it('finds the AI declaration even in a suggestion nobody has confirmed yet', fun
     ]));
 
     expect(BidDrafter::declareAiRule($this->tender))->toBe('Bidders are required to declare their use of AI in their response.');
+});
+
+it('names the lots chosen with Help me choose', function () {
+    $section = planSection();
+    $this->tender->forceFill(['ai_triage' => ['lots' => [['key' => '1', 'name' => 'General Repairs']], 'recommended' => [], 'items' => [], 'cost_usd' => 0, 'at' => now()->toIso8601ZuluString(), 'chosen' => ['1']]])->save();
+
+    draftPlan()->assertOk();
+
+    expect($this->drafter->sent[0])->toContain('<bidding_for>Lot 1 (General Repairs)</bidding_for>');
 });

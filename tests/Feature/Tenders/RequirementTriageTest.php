@@ -105,7 +105,8 @@ it('applies the choice for the lots picked: other lots, repeats and guidance are
 
     expect(triageAs(fn () => Requirement::whereNotNull('confirmed_at')->orderBy('title')->pluck('title')->all()))
         ->toBe(['Contract delivery', 'Cyber Essentials', 'Referee for Lot 1'])
-        ->and(triageAs(fn () => Requirement::suggested()->count()))->toBe(0);
+        ->and(triageAs(fn () => Requirement::suggested()->count()))->toBe(0)
+        ->and(triageAs(fn () => $this->tender->fresh()->ai_triage['chosen']))->toBe(['1']);
 });
 
 it('keeps another lot’s requirements when that lot is ticked', function () {
