@@ -229,7 +229,9 @@ function ContentCheck({ doc, canEdit }: { doc: VaultDocument; canEdit: boolean }
                         ))}
                     </ul>
                     <p className="text-muted-foreground mt-2 text-[11px]">
-                        Reads the text only, without AI. It flags what to look at; it can’t prove a document is genuine.
+                        {check.ai
+                            ? `Read by ProcurPilot · ${check.ai.confidence}% sure. It flags what to look at; it can’t prove a document is genuine.`
+                            : 'A basic check of the text only. It flags what to look at; it can’t prove a document is genuine.'}
                     </p>
                 </div>
             )}

@@ -90,7 +90,7 @@ export function MethodBadge({
             )}
             title={`${methodMeta.ai.hint} Confidence ${pct}%.`}
         >
-            <Bot className="size-3" aria-hidden /> AI · <span className="tabular-nums">{pct}%</span>
+            <Bot className="size-3" aria-hidden /> ProcurPilot · <span className="tabular-nums">{pct}%</span>
             {low && <span className="font-semibold">· Review</span>}
         </span>
     );

@@ -1,6 +1,16 @@
 # AI plan: what Claude will do in ProcurPilot
 
-Status: **planned, not built.** Waiting for an Anthropic account and API key.
+Status: **all six jobs built** (8–9 December 2026). Each one falls back to the non-AI way when AI is off
+(`AI_ENABLED=false`), has no key, or fails. Tests never call Claude (`phpunit.xml` turns AI off; fakes stand in).
+
+| Job | Code | Real test |
+| --- | --- | --- |
+| 1–2 Read tender documents | `app/Support/Ai/TenderReader.php`, `php artisan tenders:ai-read` | Stockport ITT (24 pages): 26 requirements (keyword rules: 113), caught the wrong tender (Medway). $0.24 |
+| 3 Read vault documents | `app/Support/Ai/VaultReader.php`, `app/Support/Vault/AiCheck.php`, `php artisan vault:ai-read` | 19 documents, ~$0.02 each. Caught a developer guide uploaded as accounts and another company's slide deck uploaded as a certificate of incorporation |
+| 4 Judge eligibility | `app/Support/Ai/EligibilityJudge.php`, wired into `EligibilityRunner` | Stockport SEND, 5 requirements in 15s, $0.03. Met only with a real vault document as proof; promises left for the company; reused while nothing changes |
+| 5 Check proof behind "Met" | `app/Support/Ai/ProofChecker.php` (on override) | Caught "Latest accounts" (really a software guide) chosen as proof for Personal Budgets advice, 97% sure. $0.006 |
+| 6 Draft with AI | `app/Support/Ai/BidDrafter.php`, `POST tenders/{t}/sections/{s}/draft` | 400-word SEND section in 23s, $0.05. Invented nothing: wrote [TO ADD: …] where there was no evidence and listed 8 gaps. Spots "declare your use of AI" |
+
 Written 8 December 2026.
 
 ## Why

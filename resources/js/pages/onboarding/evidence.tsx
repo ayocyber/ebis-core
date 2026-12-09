@@ -2,10 +2,10 @@ import { SetupHeader } from '@/components/onboarding/setup-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { classify, type EvidenceSlot, evidenceSlots } from '@/data/evidence-slots';
+import { classify, type EvidenceSlot, evidenceSlots, vaultMatches } from '@/data/evidence-slots';
 import { firstError, saveDocument } from '@/hooks/use-vault';
 import { formatBytes } from '@/lib/ebis';
-import { type DocumentReading, foundFields, readDocument, slotFor } from '@/lib/read-document';
+import { type DocumentReading, foundFields, readByLabel, readDocument, readingWarning, slotFor } from '@/lib/read-document';
 import { cn } from '@/lib/utils';
 import { vaultCategoryMeta, vaultCategoryOrder } from '@/lib/vault';
 import { type SharedData } from '@/types';
@@ -36,6 +36,8 @@ interface Item {
     /** "Other" documents: the user names it and picks a category */
     customTitle: string;
     customCategory?: VaultCategory;
+    /** The person ticked that it is the right file, despite AI's warning */
+    rightFile?: boolean;
 }
 
 /** Slot id for documents that aren't on the standard list. */
@@ -48,9 +50,21 @@ const prettyName = (file: string) =>
         .replace(/\s+/g, ' ')
         .trim();
 
-/** Ready to save: a known type, or an "other" document with a name and category. */
+/** AI's warning that this is the wrong file, if any. */
+const warningFor = (i: Item) =>
+    readingWarning(
+        i.reading,
+        evidenceSlots.find((s) => s.id === i.slotId),
+    );
+
+/**
+ * Ready to save: a known type, or an "other" document with a name and category. When AI says it's
+ * the wrong file, the person must tick that they checked it (AI can be wrong, so it never blocks for good).
+ */
 const canConfirm = (i: Item) =>
-    i.phase === 'review' && (i.slotId === OTHER ? !!i.customTitle.trim() && !!i.customCategory : evidenceSlots.some((s) => s.id === i.slotId));
+    i.phase === 'review' &&
+    (i.slotId === OTHER ? !!i.customTitle.trim() && !!i.customCategory : evidenceSlots.some((s) => s.id === i.slotId)) &&
+    (!warningFor(i) || !!i.rightFile);
 
 /** Issuers that are always the same in the UK, so they can be filled in safely. */
 const FIXED_ISSUER: Record<string, string> = { incorp: 'Companies House', cep: 'IASME Consortium' };
@@ -73,18 +87,6 @@ function placeholdersFor(slot: EvidenceSlot | undefined) {
         /** The document normally has an expiry date. */
         expires: s.expiresInDays !== undefined,
     };
-}
-
-const singleTitles = new Set(evidenceSlots.filter((s) => !s.multiple).map((s) => s.title.toLowerCase()));
-
-/**
- * Vault documents that fill a slot. One-off documents are saved under the slot's
- * title; repeatable ones (ISO certificates, case studies, CVs) by their category.
- */
-function vaultMatches(slot: EvidenceSlot, docs: VaultDocument[]): VaultDocument[] {
-    return slot.multiple
-        ? docs.filter((d) => d.category === slot.category && !singleTitles.has(d.title.toLowerCase()))
-        : docs.filter((d) => d.title.toLowerCase() === slot.title.toLowerCase());
 }
 
 export default function OnboardingEvidence() {
@@ -164,6 +166,8 @@ export default function OnboardingEvidence() {
             category: slot ? slot.category : item.customCategory!,
             issuer: item.issuer,
             reference: item.reference,
+            // The start date AI read (the form has no field for it).
+            issuedAt: item.reading?.issued_at || undefined,
             expiresAt: item.expiresAt || undefined,
             summary: item.fact || (slot ? slot.why : 'Added during setup.'),
         })
@@ -597,8 +601,19 @@ function ReviewRow({
                                 {item.error}
                             </p>
                         )}
+                        {warningFor(item) && (
+                            <label className="mr-auto flex items-center gap-2 text-xs">
+                                <input
+                                    type="checkbox"
+                                    className="accent-primary size-4"
+                                    checked={!!item.rightFile}
+                                    onChange={(e) => onChange({ rightFile: e.target.checked })}
+                                />
+                                I’ve checked: it’s the right file
+                            </label>
+                        )}
                         <Button size="sm" onClick={onConfirm} disabled={!canConfirm(item)}>
-                            <Check className="size-4" /> Confirm
+                            <Check className="size-4" /> {warningFor(item) ? 'Confirm anyway' : 'Confirm'}
                         </Button>
                     </div>
                 </div>
@@ -612,6 +627,15 @@ function ReadingNote({ item, slot }: { item: Item; slot: EvidenceSlot | undefine
     const r = item.reading;
     const ext = item.fileName.split('.').pop()?.toLowerCase() ?? '';
     const readAs = slotFor(r?.kind);
+    // AI says what the file really is, even when it's none of the evidence types.
+    const warning = readingWarning(r, slot);
+    if (warning) {
+        return (
+            <p role="alert" className="border-status-not-met/40 bg-status-not-met/10 text-status-not-met rounded-lg border px-3 py-2 text-xs">
+                {warning}
+            </p>
+        );
+    }
     if (readAs && slot && readAs.id !== slot.id) {
         return (
             <p role="alert" className="border-status-partial/40 bg-status-partial/10 text-status-partial rounded-lg border px-3 py-2 text-xs">
@@ -625,8 +649,9 @@ function ReadingNote({ item, slot }: { item: Item; slot: EvidenceSlot | undefine
     if (!r.readable) {
         return (
             <p className="text-muted-foreground text-xs">
-                {['png', 'jpg', 'jpeg'].includes(ext) ? 'This is an image' : 'This looks like a scan'}, so there is no text to read. Type the details
-                from it.
+                {r.ai
+                    ? 'ProcurPilot couldn’t read this document. Type the details from it.'
+                    : `${['png', 'jpg', 'jpeg'].includes(ext) ? 'This is an image' : 'This looks like a scan'}, so there is no text to read. Type the details from it.`}
             </p>
         );
     }
@@ -634,6 +659,7 @@ function ReadingNote({ item, slot }: { item: Item; slot: EvidenceSlot | undefine
     return (
         <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
             <ScanText className="text-primary size-3.5 shrink-0" />
+            {readByLabel(r)}
             {found.length
                 ? `Filled in from the document: ${found.join(', ')}. Check them against it.`
                 : 'Read the document, but found no dates or numbers to fill in. Add any it has.'}

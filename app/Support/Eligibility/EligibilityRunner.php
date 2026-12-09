@@ -15,11 +15,14 @@ use App\Models\Requirement;
 use App\Models\Tender;
 use App\Models\User;
 use App\Models\VaultDocument;
+use App\Support\Ai\EligibilityJudge;
+use App\Support\Ai\ProofChecker;
 use App\Support\AuditLog;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Runs the eligibility check for a tender (M4) and keeps its gaps up to date (M5).
@@ -40,21 +43,29 @@ class EligibilityRunner
         $profile = CompanyProfile::first();
         $vault = VaultDocument::current()->with('facts')->get();
         $checker = new EligibilityChecker($profile, $vault, $tender->deadline);
-        $previous = $this->latestRun($tender)?->assessments->keyBy('requirement_id') ?? collect();
+        $lastRun = $this->latestRun($tender);
+        $previous = $lastRun?->assessments->keyBy('requirement_id') ?? collect();
+        $fingerprint = self::vaultFingerprint($vault);
 
-        return DB::transaction(function () use ($tender, $by, $requirements, $profile, $vault, $checker, $previous) {
+        // Rules first; then Claude judges what no rule can check (job 4).
+        $outcomes = $requirements->mapWithKeys(fn (Requirement $r) => [$r->id => $checker->check($r)])->all();
+        [$outcomes, $confidence, $cost] = $this->judgeWithAi($tender, $requirements, $outcomes, $previous, $lastRun, $profile, $vault, $fingerprint);
+
+        return DB::transaction(function () use ($tender, $by, $requirements, $profile, $outcomes, $confidence, $cost, $previous, $fingerprint) {
             $run = EligibilityRun::create([
                 'tender_id' => $tender->id,
                 'tender_version' => $tender->version,
                 'profile_version' => $profile?->version,
-                'vault_fingerprint' => self::vaultFingerprint($vault),
+                'vault_fingerprint' => $fingerprint,
                 'verdict' => 'conditional',
                 'score' => 0,
+                'ai_cost_usd' => $cost,
+                'pack_missing' => self::packMissing($tender),
                 'run_by' => $by->getKey(),
             ]);
 
             foreach ($requirements as $req) {
-                $outcome = $checker->check($req);
+                $outcome = $outcomes[$req->id];
                 $before = $previous->get($req->id);
                 // Keep the user's own call while the requirement hasn't changed.
                 $kept = $before?->override !== null && $before->requirement_version === $req->version;
@@ -64,6 +75,7 @@ class EligibilityRunner
                     'requirement_version' => $req->version,
                     'status' => $kept ? $before->status : $outcome->status,
                     'method' => $outcome->method,
+                    'confidence' => $confidence[$req->id] ?? null,
                     'summary' => $outcome->summary,
                     'reasoning' => $outcome->reasoning,
                     'facts' => $outcome->facts,
@@ -95,11 +107,66 @@ class EligibilityRunner
         });
     }
 
+    /**
+     * Job 4: Claude judges the requirements no rule can check. A result judged last time is
+     * reused while the requirement, the profile and the vault are unchanged, so "check again"
+     * only pays for what changed. A person's own call is never sent. If AI is off or fails,
+     * those requirements stay "Needs your judgement".
+     *
+     * @param  Collection<int, Requirement>  $requirements
+     * @param  array<string, Outcome>  $outcomes
+     * @param  Collection<string, Assessment>  $previous
+     * @param  Collection<int, VaultDocument>  $vault
+     * @return array{0: array<string, Outcome>, 1: array<string, int>, 2: float|null}
+     */
+    private function judgeWithAi(Tender $tender, Collection $requirements, array $outcomes, Collection $previous, ?EligibilityRun $lastRun, ?CompanyProfile $profile, Collection $vault, string $fingerprint): array
+    {
+        $judge = app(EligibilityJudge::class);
+        $confidence = [];
+        $unchanged = $lastRun !== null && $lastRun->vault_fingerprint === $fingerprint && $lastRun->profile_version === $profile?->version;
+
+        $ask = collect();
+        foreach ($requirements as $req) {
+            if ($outcomes[$req->id]->method !== 'user') {
+                continue;
+            }
+            $before = $previous->get($req->id);
+            if ($before?->override !== null && $before->requirement_version === $req->version) {
+                continue;
+            }
+            if ($unchanged && $before?->method === 'ai' && $before->requirement_version === $req->version) {
+                $gap = Gap::where('tender_id', $tender->id)->where('requirement_id', $req->id)->first();
+                $outcomes[$req->id] = new Outcome($before->status, $before->summary, $before->reasoning, 'ai', $before->facts, $before->stale,
+                    $gap !== null ? array_filter(['remedy' => $gap->remedy, 'days' => $gap->time_to_close_days, 'evidence' => $gap->evidence]) : null);
+                $confidence[$req->id] = $before->confidence ?? 0;
+
+                continue;
+            }
+            $ask->push($req);
+        }
+
+        if ($ask->isEmpty() || ! $judge->enabled()) {
+            return [$outcomes, $confidence, null];
+        }
+
+        try {
+            $judged = $judge->judge($tender, $ask, $profile, $vault);
+        } catch (Throwable $e) {
+            report($e);
+
+            return [$outcomes, $confidence, null];
+        }
+
+        return [array_replace($outcomes, $judged['outcomes']), $confidence + $judged['confidence'], $judged['cost_usd']];
+    }
+
     /** ELG-06: a user sets the status, with a reason. Logged with before → after. */
     /** `$evidence` is the vault document the user points to as proof (required for Met unless the line is background). */
     public function override(Assessment $assessment, AssessmentStatus $status, string $reason, User $by, ?VaultDocument $evidence = null): void
     {
-        DB::transaction(function () use ($assessment, $status, $reason, $by, $evidence) {
+        $proofCheck = $this->checkProof($assessment, $status, $reason, $evidence);
+
+        DB::transaction(function () use ($assessment, $status, $reason, $by, $evidence, $proofCheck) {
             $from = $assessment->status;
             $assessment->forceFill([
                 'status' => $status,
@@ -110,6 +177,8 @@ class EligibilityRunner
                     'by' => $by->name,
                     'at' => now()->toIso8601ZuluString(),
                     'evidence' => $evidence === null ? null : ['id' => $evidence->id, 'title' => $evidence->title, 'category' => $evidence->category->value],
+                    // Job 5: does the chosen proof really support it? Shown next to the decision; never blocks it.
+                    'proofCheck' => $proofCheck,
                 ], fn ($v) => $v !== null),
             ])->save();
 
@@ -131,6 +200,29 @@ class EligibilityRunner
                 $tender->id,
             );
         });
+    }
+
+    /**
+     * Job 5: Claude checks the document a person chose as proof for Met or Partially met.
+     *
+     * @return array{supports: string, reason: string, confidence: int}|null null when AI is off, fails, or there is nothing to check
+     */
+    private function checkProof(Assessment $assessment, AssessmentStatus $status, string $reason, ?VaultDocument $evidence): ?array
+    {
+        $checker = app(ProofChecker::class);
+        if ($evidence === null || ! in_array($status, [AssessmentStatus::Met, AssessmentStatus::PartiallyMet], true) || ! $checker->enabled()) {
+            return null;
+        }
+
+        try {
+            $result = $checker->check($assessment->requirement, $evidence, $reason);
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
+
+        return ['supports' => $result['supports'], 'reason' => $result['reason'], 'confidence' => $result['confidence']];
     }
 
     public function latestRun(Tender $tender): ?EligibilityRun
@@ -216,6 +308,11 @@ class EligibilityRunner
             $count(AssessmentStatus::PartiallyMet) + $count(AssessmentStatus::Unknown) > 0 => 'conditional',
             default => 'qualifies',
         };
+        // Without the tender pack only the requirements people added were checked: never a full pass.
+        if ($run->pack_missing) {
+            $score = min($score, self::PACK_MISSING_CAP);
+            $verdict = $verdict === 'qualifies' ? 'conditional' : $verdict;
+        }
 
         $run->forceFill(['score' => $score, 'verdict' => $verdict])->save();
     }
@@ -229,6 +326,18 @@ class EligibilityRunner
     public static function vaultFingerprint(Collection $vault): string
     {
         return sha1($vault->map(fn (VaultDocument $d) => $d->id.'@'.$d->expires_at?->toDateString().'#'.$d->title)->sort()->implode('|'));
+    }
+
+    /** The highest score a check can give before the tender pack is added. */
+    public const PACK_MISSING_CAP = 50;
+
+    /**
+     * Picked from a public feed and nothing added since: only the advert was read, so the
+     * real requirements (in the pack on the buyer's portal) are unknown.
+     */
+    public static function packMissing(Tender $tender): bool
+    {
+        return $tender->source_url !== null && $tender->documents()->count() <= 1;
     }
 
     public static function verdictLabel(string $verdict): string

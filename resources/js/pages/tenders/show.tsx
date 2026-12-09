@@ -37,6 +37,8 @@ export default function TenderShow({ tender, requirementCounts }: { tender: Tend
     const [adding, setAdding] = useState(false);
 
     const docs = tender.documents;
+    // Picked from a public feed and nothing added yet: only the advert has been read.
+    const noPack = tender.source.kind === 'feed' && docs.length <= 1;
     const pending = docs.filter((d) => d.extraction?.status === 'pending').length;
     const failed = docs.filter((d) => d.extraction?.status === 'failed').length;
     const partial = docs.filter((d) => d.extraction?.status === 'partial').length;
@@ -136,13 +138,48 @@ export default function TenderShow({ tender, requirementCounts }: { tender: Tend
                                 ))}
                             </ul>
                             {tender.source.kind === 'feed' && (
-                                <div className="border-primary/30 bg-primary/5 rounded-xl border p-4 text-sm">
-                                    <p className="font-medium">Picked from {tender.source.feed}</p>
-                                    <p className="text-muted-foreground mt-1 text-xs">
-                                        ProcurPilot read the published notice{docs.length > 1 ? ' and the documents attached to it' : ''}. The full
-                                        tender pack (specification, questionnaire, pricing) is usually on the buyer’s portal behind a free login:
-                                        download it there and drop it in below, so every requirement is found.
-                                    </p>
+                                <div
+                                    className={cn(
+                                        'rounded-xl border p-4 text-sm',
+                                        noPack ? 'border-status-partial/40 bg-status-partial/5' : 'border-primary/30 bg-primary/5',
+                                    )}
+                                >
+                                    {noPack ? (
+                                        <>
+                                            {/* Only the public advert has been read: say plainly what that means and what to do. */}
+                                            <p className="font-medium">
+                                                {requirementCounts.confirmed + requirementCounts.suggested === 0
+                                                    ? 'No requirements found yet: the buyer hasn’t made them public'
+                                                    : 'Only the published notice has been read'}
+                                            </p>
+                                            <p className="text-muted-foreground mt-1 text-xs">
+                                                The notice on {tender.source.feed} is a short advert. The real requirements (turnover, insurance,
+                                                certificates, the questions you’ll be scored on) are in the tender pack on the buyer’s portal.
+                                            </p>
+                                            <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs">
+                                                <li>Open the buyer’s portal and register as a supplier (it’s free).</li>
+                                                <li>Find this tender and click “express interest” to unlock its documents.</li>
+                                                <li>
+                                                    Download the whole pack (often a ZIP) and drop it in below. ProcurPilot reads it and finds the
+                                                    requirements.
+                                                </li>
+                                            </ol>
+                                            <p className="text-muted-foreground mt-2 text-xs">
+                                                <b className="text-foreground font-medium">Can I carry on without it?</b> Yes: add the requirements
+                                                yourself on the Requirements page. But the eligibility check and the bid will only cover what you add,
+                                                so you may miss a pass/fail rule or a scored question. That lowers your chances, and you can’t submit
+                                                a bid without the pack anyway.
+                                            </p>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <p className="font-medium">Picked from {tender.source.feed}</p>
+                                            <p className="text-muted-foreground mt-1 text-xs">
+                                                ProcurPilot read the published notice and the documents attached to it. If anything from the buyer’s
+                                                portal is still missing (clarifications, addenda), drop it in below.
+                                            </p>
+                                        </>
+                                    )}
                                     <div className="mt-2 flex flex-wrap gap-3 text-xs font-medium">
                                         <a
                                             href={tender.source.url}
@@ -249,7 +286,7 @@ function DocumentRow({ tender, doc, editable, onRemove }: { tender: Tender; doc:
                     >
                         {status === 'done' && (
                             <>
-                                <CheckCircle2 className="mt-px size-3.5 shrink-0" /> Read
+                                <CheckCircle2 className="mt-px size-3.5 shrink-0" /> {doc.ai && !doc.ai.error ? 'Read by ProcurPilot' : 'Read'}
                             </>
                         )}
                         {status === 'pending' && (
@@ -269,6 +306,14 @@ function DocumentRow({ tender, doc, editable, onRemove }: { tender: Tender; doc:
                             </>
                         )}
                     </p>
+                    {/* Job 2: the document names a different buyer or tender. */}
+                    {doc.ai?.mismatch && (
+                        <p role="alert" className="text-destructive mt-1 flex items-start gap-1 text-xs font-medium">
+                            <AlertTriangle className="mt-px size-3.5 shrink-0" /> Wrong tender?{' '}
+                            {doc.ai.mismatch.reason ||
+                                `This document is for ${doc.ai.mismatch.buyer ?? 'another buyer'}${doc.ai.mismatch.reference ? `, ref ${doc.ai.mismatch.reference}` : ''}.`}
+                        </p>
+                    )}
                 </div>
             </div>
             <div className="flex shrink-0 items-center gap-1 pl-8 sm:pl-0">

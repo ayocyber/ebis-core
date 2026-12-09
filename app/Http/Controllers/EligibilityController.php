@@ -42,6 +42,9 @@ class EligibilityController extends Controller
                 'id' => $run->id,
                 'verdict' => $run->verdict,
                 'score' => $run->score,
+                // Only the public notice was read when it ran: the score is capped until the pack is added.
+                'packMissing' => $run->pack_missing,
+                'packCap' => EligibilityRunner::PACK_MISSING_CAP,
                 'at' => $run->created_at->toIso8601ZuluString(),
                 'by' => $run->runner->name ?? 'Former member',
                 // Something it used has changed since: suggest running it again.
@@ -90,6 +93,12 @@ class EligibilityController extends Controller
         $user = $request->user();
         $runner->override($a, $status, $data['reason'], $user, $evidence);
 
+        // Job 5: say straight away when AI thinks the chosen proof doesn't support it.
+        $proof = $a->fresh()?->override['proofCheck'] ?? null;
+        if (is_array($proof) && in_array($proof['supports'], ['no', 'partly'], true)) {
+            return back()->with('error', 'Result changed, but check the proof: '.$proof['reason']);
+        }
+
         return back()->with('success', 'Result changed.');
     }
 
@@ -131,6 +140,8 @@ class EligibilityController extends Controller
         $now = $requirements->pluck('version', 'id');
 
         return $tender->version !== $run->tender_version
+            // The tender pack was added since: check again for a full result.
+            || ($run->pack_missing && ! EligibilityRunner::packMissing($tender))
             || CompanyProfile::value('version') !== $run->profile_version
             || $used->sortKeys()->all() !== $now->sortKeys()->all()
             || EligibilityRunner::vaultFingerprint(VaultDocument::current()->get()) !== $run->vault_fingerprint;

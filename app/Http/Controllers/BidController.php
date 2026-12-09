@@ -6,10 +6,13 @@ use App\Enums\AuditCategory;
 use App\Enums\TenderStage;
 use App\Models\BidSection;
 use App\Models\BidSectionVersion;
+use App\Models\CompanyProfile;
 use App\Models\Requirement;
 use App\Models\Tender;
 use App\Models\TenderDecision;
 use App\Models\User;
+use App\Models\VaultDocument;
+use App\Support\Ai\BidDrafter;
 use App\Support\AuditLog;
 use App\Support\Bid\BidWorkspace;
 use App\Support\Eligibility\EligibilityRunner;
@@ -21,10 +24,11 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 /**
  * M6 for real tenders: the compliance matrix (BID-01) and writing the bid by hand
- * with citations and versions (BID-03, BID-05). AI drafting is not part of this.
+ * with citations and versions (BID-03, BID-05), and "Draft with AI" (docs/ai-plan.md, job 6).
  */
 class BidController extends Controller
 {
@@ -122,6 +126,60 @@ class BidController extends Controller
         return response()->json(['version' => $version?->toFrontend()]);
     }
 
+    /**
+     * Job 6: Claude drafts the section from its requirements and the company's evidence.
+     * What was there before is kept as a version, so the draft can be undone.
+     */
+    public function draft(Request $request, string $tender, string $section, BidDrafter $drafter, EligibilityRunner $runner, BidWorkspace $bid): JsonResponse
+    {
+        Gate::authorize('edit-tenant-data');
+        $section = $this->section($tender, $section);
+        if (! $drafter->enabled()) {
+            return response()->json(['message' => 'Drafting is switched off.'], 503);
+        }
+
+        $tender = Tender::findOrFail($section->tender_id);
+        $requirements = Requirement::confirmed()->whereIn('id', $section->requirement_ids)->orderBy('code')->get();
+        $assessments = $runner->latestRun($tender)?->assessments->keyBy('requirement_id') ?? collect();
+        /** @var User $user */
+        $user = $request->user();
+
+        try {
+            $d = $drafter->draft($tender, $section, $requirements, $assessments, CompanyProfile::first(), VaultDocument::current()->get());
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'ProcurPilot couldn’t draft it just now. Try again in a minute, or write it yourself.'], 502);
+        }
+        if ($d['body'] === '') {
+            return response()->json(['message' => 'ProcurPilot returned an empty draft. Try again, or write it yourself.'], 502);
+        }
+
+        $version = DB::transaction(function () use ($section, $d, $user, $bid) {
+            $bid->saveVersion($section, 'Before ProcurPilot draft', $user);
+            $section->forceFill([
+                'body' => $d['body'],
+                'status' => $section->status === 'not_started' ? 'drafting' : $section->status,
+                'ai_draft' => [
+                    'missing' => $d['missing'], 'commitments' => $d['commitments'], 'unknownCitations' => $d['unknownCitations'],
+                    'overLimit' => $d['overLimit'], 'declareAi' => $d['declareAi'], 'words' => $d['words'],
+                    'costUsd' => $d['cost_usd'], 'at' => now()->toIso8601ZuluString(),
+                ],
+            ])->save();
+            $version = $section->versions()->create(['label' => 'Drafted by ProcurPilot', 'body' => $d['body'], 'by_name' => 'ProcurPilot for '.$user->name]);
+            AuditLog::record(AuditCategory::Bid, 'drafted with AI a section of', $section->title,
+                "{$d['words']} words · ".count($d['missing']).' gaps flagged · $'.number_format($d['cost_usd'], 4), $section, $user, $section->tender_id);
+
+            return $version;
+        });
+
+        return response()->json([
+            'section' => $section->fresh()?->toFrontend(),
+            'versions' => $section->versions()->get()->map->toFrontend()->values(),
+            'version' => $version->toFrontend(),
+        ]);
+    }
+
     public function restore(Request $request, string $tender, string $section, string $version, BidWorkspace $bid): JsonResponse
     {
         Gate::authorize('edit-tenant-data');
@@ -166,6 +224,8 @@ class BidController extends Controller
             'versions' => $withVersions
                 ? $sections->mapWithKeys(fn (BidSection $s) => [$s->id => $s->versions->map->toFrontend()->values()])
                 : null,
+            // "Draft with AI" (job 6) shows only while AI is on.
+            'aiDrafting' => $withVersions && app(BidDrafter::class)->enabled() ? true : null,
         ], fn ($v) => $v !== null));
     }
 

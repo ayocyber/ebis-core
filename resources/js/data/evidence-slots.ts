@@ -6,7 +6,7 @@
  * from it except issuers that are always the same; the user copies dates and cover
  * from the document itself, and nothing is saved until they confirm it (PRF-04).
  */
-import type { VaultCategory } from '@/types/ebis';
+import type { VaultCategory, VaultDocument } from '@/types/ebis';
 
 export interface Suggestion {
     issuer?: string;
@@ -157,4 +157,16 @@ export const evidenceSlots: EvidenceSlot[] = [
 
 export function classify(fileName: string): EvidenceSlot | undefined {
     return evidenceSlots.find((s) => s.keywords.test(fileName));
+}
+
+const singleTitles = new Set(evidenceSlots.filter((s) => !s.multiple).map((s) => s.title.toLowerCase()));
+
+/**
+ * Vault documents that fill a slot. One-off documents are saved under the slot's
+ * title; repeatable ones (ISO certificates, case studies, CVs) by their category.
+ */
+export function vaultMatches(slot: EvidenceSlot, docs: VaultDocument[]): VaultDocument[] {
+    return slot.multiple
+        ? docs.filter((d) => d.category === slot.category && !singleTitles.has(d.title.toLowerCase()))
+        : docs.filter((d) => d.title.toLowerCase() === slot.title.toLowerCase());
 }

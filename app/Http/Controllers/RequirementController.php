@@ -2,18 +2,25 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\AuditCategory;
 use App\Enums\RequirementCategory;
 use App\Http\Requests\Tenders\RequirementRequest;
+use App\Models\CompanyProfile;
 use App\Models\Requirement;
 use App\Models\Tender;
 use App\Models\User;
+use App\Models\VaultDocument;
+use App\Support\Ai\RequirementTriage;
+use App\Support\AuditLog;
 use App\Support\Requirements\RequirementBook;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 /**
  * A real tender's requirements (TUN-01/02/03): suggestions found in its text, and
@@ -37,6 +44,8 @@ class RequirementController extends Controller
             'tender' => $tender->toFrontend(),
             'requirements' => $confirmed->map->toFrontend()->values(),
             'suggestions' => $suggested->map->toFrontend()->values(),
+            'triage' => $this->triageProps($tender, $suggested->pluck('id')->all()),
+            'canTriage' => app(RequirementTriage::class)->enabled() ? true : null,
         ]);
     }
 
@@ -154,5 +163,87 @@ class RequirementController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * "Help me choose": ProcurPilot sorts the suggestions (lots, duplicates, guidance). Nothing
+     * is confirmed here; the page shows what it would do and the person applies it.
+     */
+    public function triage(Request $request, string $tender, RequirementTriage $ai): JsonResponse
+    {
+        Gate::authorize('edit-tenant-data');
+        $tender = Tender::findOrFail($tender);
+        if (! $ai->enabled()) {
+            return response()->json(['message' => 'Help me choose is switched off.'], 503);
+        }
+        $suggestions = Requirement::suggested()->with('document')->where('tender_id', $tender->id)->orderBy('created_at')->get();
+        if ($suggestions->isEmpty()) {
+            return response()->json(['message' => 'There are no suggestions to sort.'], 422);
+        }
+
+        try {
+            $result = $ai->triage($tender, $suggestions, CompanyProfile::first(), VaultDocument::with('facts')->get());
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'ProcurPilot couldn’t sort them just now. Try again in a minute.'], 502);
+        }
+        $tender->forceFill(['ai_triage' => $result])->save();
+
+        return response()->json(['triage' => $this->triageProps($tender, $suggestions->pluck('id')->all())]);
+    }
+
+    /** Confirm and dismiss the suggestions as ProcurPilot sorted them, for the lots the person chose. */
+    public function applyTriage(Request $request, string $tender, RequirementBook $book): RedirectResponse
+    {
+        Gate::authorize('edit-tenant-data');
+        $tender = Tender::findOrFail($tender);
+        $lots = array_values(array_map('strval', (array) $request->validate(['lots' => ['present', 'array'], 'lots.*' => ['string', 'max:20']])['lots']));
+        if ($tender->ai_triage === null) {
+            return back()->with('error', 'Click “Help me choose” first.');
+        }
+
+        $waiting = Requirement::suggested()->where('tender_id', $tender->id)->orderBy('created_at')->get()->keyBy('id');
+        $plan = RequirementTriage::decide($tender->ai_triage, $lots, $waiting->keys()->map(fn ($k) => (string) $k)->all());
+        /** @var User $user */
+        $user = $request->user();
+        $owner = Gate::allows('manage-tenant');
+
+        $confirm = $waiting->only(array_keys(array_filter($plan, fn ($p) => $p === 'confirm')))->values()->all();
+        $n = $book->confirm($tender, $confirm, $user);
+        $dismissed = 0;
+        foreach (array_keys(array_filter($plan, fn ($p) => $p === 'dismiss')) as $id) {
+            $req = $waiting->get($id);
+            // A mandatory one is left for an owner, as when dismissing by hand.
+            if ($req !== null && ($owner || $req->category !== RequirementCategory::Mandatory)) {
+                $book->remove($req, $user);
+                $dismissed++;
+            }
+        }
+        AuditLog::record(AuditCategory::Requirements, 'applied ProcurPilot’s choice of requirements on', $tender->label(),
+            'Lots: '.($lots === [] ? 'none' : implode(', ', $lots))."; {$n} confirmed, {$dismissed} dismissed.", $tender, $user, $tender->id);
+
+        $left = $waiting->count() - $n - $dismissed;
+
+        return back()->with('success', "{$n} confirmed, {$dismissed} dismissed".($left > 0 ? ", {$left} left for you to check." : '.'));
+    }
+
+    /**
+     * @param  list<string>  $ids  suggestions still waiting
+     * @return array<string, mixed>|null
+     */
+    private function triageProps(Tender $tender, array $ids): ?array
+    {
+        $t = $tender->ai_triage;
+        if ($t === null) {
+            return null;
+        }
+
+        return [
+            'lots' => $t['lots'],
+            'recommended' => $t['recommended'],
+            'items' => (object) array_intersect_key($t['items'], array_flip($ids)),
+            'at' => $t['at'],
+        ];
     }
 }

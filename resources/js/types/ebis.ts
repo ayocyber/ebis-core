@@ -56,6 +56,20 @@ export interface TenderDocument {
         unreadablePages?: number[];
         error?: string;
     };
+    /** What Claude read in it (docs/ai-plan.md, jobs 1 and 2) */
+    ai?: DocumentAiReading;
+}
+
+export interface DocumentAiReading {
+    /** AI couldn't read it, so the keyword rules did */
+    error?: string;
+    /** The document seems to belong to another tender */
+    mismatch?: { buyer: string | null; reference: string | null; reason: string | null };
+    /** How bids are scored, e.g. Quality 70% */
+    scoring?: { criterion: string; weight: number | null; page: number }[];
+    /** Portal, deadline, formats, limits */
+    submissionRules?: { rule: string; page: number }[];
+    costUsd?: number;
 }
 
 export interface Buyer {
@@ -133,6 +147,8 @@ export interface Requirement {
     check?: RequirementCheck;
     /** "found" in the tender text, typed by the user ("manual"), or read by AI (real tenders) */
     origin?: 'found' | 'manual' | 'ai';
+    /** Read by AI: how sure (0–100) and why */
+    ai?: { confidence: number; reason: string };
     /** Suggestions are unconfirmed until the user accepts them */
     confirmed?: boolean;
     version?: number;
@@ -206,6 +222,8 @@ export interface StatusOverride {
     at: ISODate;
     /** The vault document the person pointed to as proof */
     evidence?: EvidenceOption;
+    /** AI checked whether that document supports it (job 5) */
+    proofCheck?: { supports: 'yes' | 'partly' | 'no' | 'unclear'; reason: string; confidence: number };
 }
 
 export interface Assessment {
@@ -364,8 +382,14 @@ export interface VaultDocument {
 export interface DocumentCheck {
     /** passed: everything matched; warnings: something to look at; unreadable: no text (scan or photo) */
     status: 'passed' | 'warnings' | 'unreadable';
-    notes: { level: 'ok' | 'warn'; text: string }[];
+    notes: { level: 'ok' | 'warn'; text: string; wrong?: boolean }[];
     checkedAt?: ISODate;
+    /** Claude read the document (job 3) */
+    ai?: { confidence: number };
+    /** AI found it is the wrong file: another kind of document, or another company's */
+    wrong?: boolean;
+    /** What AI found the file really is */
+    foundInstead?: string;
 }
 
 /** The company as the Companies House register has it, from the last check. */

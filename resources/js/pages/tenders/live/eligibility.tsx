@@ -17,6 +17,9 @@ interface Run {
     id: string;
     verdict: Qualification;
     score: number;
+    /** Run before the tender pack was added: the score is capped at packCap% */
+    packMissing?: boolean;
+    packCap?: number;
     at: string;
     by: string;
     outdated: boolean;
@@ -144,6 +147,24 @@ export default function LiveEligibility({
                                 Checked {formatDate(run.at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} by {run.by}
                             </p>
                         </div>
+
+                        {run.packMissing && (
+                            <div
+                                role="alert"
+                                className="border-status-partial/40 bg-status-partial/5 flex flex-col gap-3 rounded-xl border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                            >
+                                <p>
+                                    <span className="font-semibold">Score capped at {run.packCap ?? 50}%: the tender pack is missing.</span>{' '}
+                                    <span className="text-foreground/70">
+                                        This only checks the requirements you added. The buyer’s real pass/fail rules are in the pack, so this can’t
+                                        say you qualify. Add the pack, then check again for a full result.
+                                    </span>
+                                </p>
+                                <Button size="sm" variant="outline" asChild className="shrink-0">
+                                    <Link href={route('tenders.show', tender.id)}>Add the tender pack</Link>
+                                </Button>
+                            </div>
+                        )}
 
                         {run.outdated && (
                             <div className="bg-muted/50 flex flex-col gap-3 rounded-xl border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
