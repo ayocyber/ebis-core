@@ -102,6 +102,7 @@ Route::middleware(['auth', 'tenant', 'own-tender'])->group(function () {
     Route::post('tenders/find/{opportunity}/bid', [OpportunityController::class, 'bid'])->whereUuid('opportunity')->middleware('throttle:uploads')->name('opportunities.bid');
     Route::post('tenders', [TenderController::class, 'store'])->middleware('throttle:uploads')->name('tenders.store');
     Route::get('tenders/{tender}', [TenderController::class, 'show'])->whereUuid('tender')->name('tenders.show');
+    Route::post('tenders/{tender}/fit', [TenderController::class, 'fit'])->whereUuid('tender')->middleware('throttle:uploads')->name('tenders.fit');
     Route::patch('tenders/{tender}', [TenderController::class, 'update'])->whereUuid('tender')->name('tenders.update');
     Route::delete('tenders/{tender}', [TenderController::class, 'destroy'])->whereUuid('tender')->name('tenders.destroy');
     Route::post('tenders/{tender}/documents', [TenderController::class, 'addDocuments'])

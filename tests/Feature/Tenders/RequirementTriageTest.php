@@ -18,6 +18,8 @@ class FakeTriage extends RequirementTriage
 
     public int $calls = 0;
 
+    public ?string $noFit = null;
+
     public function enabled(): bool
     {
         return $this->on;
@@ -43,6 +45,7 @@ class FakeTriage extends RequirementTriage
             'lots' => [['key' => '1', 'name' => 'General Repairs'], ['key' => '4', 'name' => 'Roofing Repairs'], ['key' => '', 'name' => 'blank']],
             'recommended_lots' => [['key' => '1', 'reason' => 'You do general repairs.'], ['key' => '99', 'reason' => 'Made up.']],
             'items' => $items,
+            'no_fit' => $this->noFit,
         ], 4000, 1500];
     }
 }
@@ -144,4 +147,12 @@ it('leaves mandatory dismissals for an owner when a member applies it', function
 
     $this->actingAs($member)->post('/tenders/'.$this->tender->id.'/requirements/apply-triage', ['lots' => ['1']])
         ->assertSessionHas('success', '3 confirmed, 0 dismissed, 3 left for you to check.');
+});
+
+it('ticks no lot when nothing fits, and says why', function () {
+    $this->ai->noFit = 'This tender is for SEND therapists; your evidence is facilities management.';
+    $res = $this->postJson('/tenders/'.$this->tender->id.'/requirements/triage')->assertOk();
+
+    expect($res->json('triage.recommended'))->toBe([])
+        ->and($res->json('triage.noFit'))->toBe('This tender is for SEND therapists; your evidence is facilities management.');
 });

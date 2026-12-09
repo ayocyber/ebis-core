@@ -27,9 +27,10 @@ class RequirementTriage extends ClaudeReader
         1. lots: list the tender's lots, if it has any (key like "1", "2"; name as the tender gives it).
            Empty list if the tender isn't split into lots.
         2. recommended_lots: the lots this company could credibly bid for, judged from its profile and
-           evidence (sector, experience, accreditations), each with one plain sentence why. If nothing
-           fits, recommend none and say so in the reason of the closest one. Respect any limit on how
-           many lots a bidder may win or bid for.
+           evidence (sector, experience, accreditations), each with one plain sentence why. List ONLY lots
+           you recommend. Respect any limit on how many lots a bidder may win or bid for.
+           no_fit: when no lot (or, for a tender without lots, the tender itself) suits this company, one or
+           two plain sentences why, and leave recommended_lots empty. Otherwise null.
         3. items: one per suggested requirement:
            - lot: the lot key it applies to only, or null when it applies to every bidder.
            - duplicate_of: the id of an earlier suggestion that asks the same thing for the same lot
@@ -44,7 +45,7 @@ class RequirementTriage extends ClaudeReader
     /**
      * @param  Collection<int, Requirement>  $suggestions
      * @param  Collection<int, VaultDocument>  $vault
-     * @return array{lots: list<array{key: string, name: string}>, recommended: list<array{key: string, reason: string}>, items: array<string, array{lot: string|null, duplicate_of: string|null, is_requirement: bool, reason: string}>, cost_usd: float, at: string}
+     * @return array{lots: list<array{key: string, name: string}>, recommended: list<array{key: string, reason: string}>, noFit: string|null, items: array<string, array{lot: string|null, duplicate_of: string|null, is_requirement: bool, reason: string}>, cost_usd: float, at: string}
      */
     public function triage(Tender $tender, Collection $suggestions, ?CompanyProfile $profile, Collection $vault): array
     {
@@ -68,6 +69,7 @@ class RequirementTriage extends ClaudeReader
         [$json, $in, $out] = $this->ask(self::SYSTEM, $content, self::object([
             'lots' => ['type' => 'array', 'items' => self::object(['key' => ['type' => 'string'], 'name' => ['type' => 'string']])],
             'recommended_lots' => ['type' => 'array', 'items' => self::object(['key' => ['type' => 'string'], 'reason' => ['type' => 'string']])],
+            'no_fit' => ['type' => ['string', 'null']],
             'items' => ['type' => 'array', 'items' => self::object([
                 'requirement_id' => ['type' => 'string'],
                 'lot' => ['type' => ['string', 'null']],
@@ -104,9 +106,15 @@ class RequirementTriage extends ClaudeReader
                 'reason' => Str::limit(trim((string) ($i['reason'] ?? '')), 300, '…')];
         }
 
+        $noFit = isset($json['no_fit']) && trim((string) $json['no_fit']) !== '' ? Str::limit(trim((string) $json['no_fit']), 400, '…') : null;
+        if ($noFit !== null) {
+            $recommended = []; // "Nothing fits" wins: never tick a lot it advises against.
+        }
+
         return [
             'lots' => array_values($lots),
             'recommended' => $recommended,
+            'noFit' => $noFit,
             'items' => $items,
             'cost_usd' => self::cost($in, $out),
             'at' => now()->toIso8601ZuluString(),

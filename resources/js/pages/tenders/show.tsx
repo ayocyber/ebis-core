@@ -1,5 +1,6 @@
 import { buyerTypes, detailsFromTender, TenderDetailsFields, type TenderDetails } from '@/components/ebis/tender-details-fields';
 import { TenderDropzone } from '@/components/ebis/tender-dropzone';
+import { TenderFit, type TenderFitResult } from '@/components/ebis/tender-fit';
 import { TenderHeader } from '@/components/ebis/tender-header';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -28,7 +29,17 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-export default function TenderShow({ tender, requirementCounts }: { tender: Tender; requirementCounts: { confirmed: number; suggested: number } }) {
+export default function TenderShow({
+    tender,
+    requirementCounts,
+    fit,
+    canCheckFit,
+}: {
+    tender: Tender;
+    requirementCounts: { confirmed: number; suggested: number };
+    fit: TenderFitResult | null;
+    canCheckFit?: boolean;
+}) {
     const { role } = usePage<SharedData>().props;
     const editable = canEdit(role);
     const [editing, setEditing] = useState(false);
@@ -88,6 +99,8 @@ export default function TenderShow({ tender, requirementCounts }: { tender: Tend
 
                 <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
                     <div className="space-y-6">
+                        <TenderFit tenderId={tender.id} initial={fit} canCheck={!!canCheckFit} editable={editable} waiting={pending > 0} />
+
                         {/* Reading status */}
                         <section className="bg-card animate-fade-up rounded-2xl border p-5 [animation-delay:60ms] sm:p-6" aria-live="polite">
                             <div className="flex items-start gap-4">

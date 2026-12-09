@@ -244,6 +244,7 @@ class RequirementController extends Controller
         return [
             'lots' => $t['lots'],
             'recommended' => $t['recommended'],
+            'noFit' => $t['noFit'] ?? null,
             'items' => (object) array_intersect_key($t['items'], array_flip($ids)),
             'at' => $t['at'],
         ];
